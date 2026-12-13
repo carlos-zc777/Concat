@@ -535,19 +535,12 @@ private fun Transport(
     onFullscreen: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Spacing.md),
+        Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = ConcatColors.fg)) { append(shortTimecode(position)) }
-                withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
-            },
-            style = ConcatType.timecode,
-            modifier = Modifier.weight(1f),
-        )
-        IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            IconAction(ConcatIcons.Undo, stringResource(R.string.studio_undo), onUndo, enabled = canUndo, size = 20.dp, box = 38.dp)
+            IconAction(ConcatIcons.Redo, stringResource(R.string.studio_redo), onRedo, enabled = canRedo, size = 20.dp, box = 38.dp)
             if (keyframe != null) {
                 IconAction(
                     if (keyframe) ConcatIcons.KeyframeFilled else ConcatIcons.Keyframe,
@@ -555,12 +548,30 @@ private fun Transport(
                     onKeyframe,
                     tint = if (keyframe) ConcatColors.accent else ConcatColors.fg,
                     size = 18.dp,
-                    box = 36.dp,
+                    box = 38.dp,
                 )
             }
-            IconAction(ConcatIcons.Undo, stringResource(R.string.studio_undo), onUndo, enabled = canUndo, size = 20.dp, box = 36.dp)
-            IconAction(ConcatIcons.Redo, stringResource(R.string.studio_redo), onRedo, enabled = canRedo, size = 20.dp, box = 36.dp)
-            IconAction(ConcatIcons.Maximize, stringResource(if (fullscreen) R.string.phoneEditor_leaveFullScreen else R.string.phoneEditor_fullScreen), onFullscreen, size = 18.dp, box = 36.dp,
+        }
+        IconAction(
+            if (playing) ConcatIcons.Pause else ConcatIcons.Play,
+            stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play),
+            onPlay,
+            modifier = Modifier.clip(CircleShape).background(if (duration > 0) ConcatColors.accent else ConcatColors.raised),
+            enabled = duration > 0,
+            tint = if (duration > 0) ConcatColors.onAccent else ConcatColors.fg,
+            size = 22.dp,
+            box = 46.dp,
+        )
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = ConcatColors.accent)) { append(shortTimecode(position)) }
+                    withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
+                },
+                style = ConcatType.timecode,
+                maxLines = 1,
+            )
+            IconAction(ConcatIcons.Maximize, stringResource(if (fullscreen) R.string.phoneEditor_leaveFullScreen else R.string.phoneEditor_fullScreen), onFullscreen, size = 18.dp, box = 38.dp,
                 tint = if (fullscreen) ConcatColors.accent else ConcatColors.fg)
         }
     }

@@ -139,7 +139,7 @@ object Radii {
 /** The editor's fixed measurements (MOBILE_DESIGN.md). */
 object Dimens {
     val topBar = 48.dp
-    val transport = 44.dp
+    val transport = 54.dp
     val toolbar = 78.dp
     val mainTrack = 56.dp
     val overlayLane = 32.dp
