@@ -304,8 +304,11 @@ fun ProjectsScreen(
             } else {
                 item {
                     Column(Modifier.padding(top = Spacing.sm)) {
-                        Text(stringResource(R.string.start_welcomeBack), style = ConcatType.display.copy(fontSize = 32.sp), color = ConcatColors.fg)
-                        Text(stringResource(R.string.start_welcomeBackNote), style = ConcatType.body, color = ConcatColors.fgMuted)
+                        Text(stringResource(R.string.phoneProjects_welcome), style = ConcatType.display.copy(fontSize = 32.sp), color = ConcatColors.fg)
+                        // "Pick up where you left off" means nothing to someone new.
+                        if (ui.projects.isNotEmpty()) {
+                            Text(stringResource(R.string.start_welcomeBackNote), style = ConcatType.body, color = ConcatColors.fgMuted)
+                        }
                     }
                 }
                 item { SectionTitle(stringResource(R.string.start_newProject)) }

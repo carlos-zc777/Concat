@@ -294,18 +294,21 @@ sealed interface ApiEvent {
 /** One speech model: `models.list`'s `ModelInfo`. */
 data class ModelInfo(
     val id: String,
-    val label: String,
-    val blurb: String,
+    private val engineLabel: String,
+    private val engineBlurb: String,
     val family: String,
     val englishOnly: Boolean,
     val sizeBytes: Long,
     val downloaded: Boolean,
 ) {
+    val label: String get() = EngineText.of(engineLabel)
+    val blurb: String get() = EngineText.of(engineBlurb)
+
     companion object {
         fun from(json: JSONObject) = ModelInfo(
             id = json.optString("id"),
-            label = json.optString("label").ifBlank { json.optString("id") },
-            blurb = json.optString("blurb"),
+            engineLabel = json.optString("label").ifBlank { json.optString("id") },
+            engineBlurb = json.optString("blurb"),
             family = json.optString("family"),
             englishOnly = json.optBoolean("englishOnly"),
             sizeBytes = json.optLong("sizeBytes"),
@@ -334,7 +337,7 @@ data class ModelsInfo(val transcribers: List<ModelInfo>, val speech: List<ModelI
 /** One knob of a package: `ParamInfo`. */
 data class ParamInfo(
     val key: String,
-    val label: String,
+    private val engineLabel: String,
     val type: String,
     val min: Double,
     val max: Double,
@@ -342,8 +345,11 @@ data class ParamInfo(
     val step: Double,
     val unit: String,
     val values: List<Double>,
-    val labels: List<String>,
+    private val engineLabels: List<String>,
 ) {
+    val label: String get() = EngineText.of(engineLabel)
+    val labels: List<String> get() = engineLabels.map(EngineText::of)
+
     /** What a slider can show: numbers, a switch, a choice. Colours and points are left to the desktop. */
     val sliderable get() = type == "float" || type == "int" || type == "bool" || type == "enum"
 
@@ -353,7 +359,7 @@ data class ParamInfo(
             val labels = json.optJSONArray("labels")
             return ParamInfo(
                 key = json.optString("key"),
-                label = json.optString("label").ifBlank { json.optString("key") },
+                engineLabel = json.optString("label").ifBlank { json.optString("key") },
                 type = json.optString("type", "float"),
                 min = json.optDouble("min", 0.0),
                 max = json.optDouble("max", 1.0),
@@ -361,7 +367,7 @@ data class ParamInfo(
                 step = json.optDouble("step", 0.0),
                 unit = json.optString("unit"),
                 values = values?.let { a -> (0 until a.length()).map { a.optDouble(it) } } ?: emptyList(),
-                labels = labels?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+                engineLabels = labels?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
             )
         }
     }
@@ -370,20 +376,24 @@ data class ParamInfo(
 /** One effect, filter, sound effect or transition: `catalogue.list`'s `PackageInfo`. */
 data class PackageInfo(
     val id: String,
-    val name: String,
+    private val engineName: String,
     val kind: String,
-    val category: String,
-    val description: String,
+    private val engineCategory: String,
+    private val engineDescription: String,
     val intensity: String?,
     val params: List<ParamInfo>,
 ) {
+    val name: String get() = EngineText.of(engineName)
+    val category: String get() = EngineText.of(engineCategory)
+    val description: String get() = EngineText.of(engineDescription)
+
     companion object {
         fun from(json: JSONObject) = PackageInfo(
             id = json.optString("id"),
-            name = json.optString("name").ifBlank { json.optString("id") },
+            engineName = json.optString("name").ifBlank { json.optString("id") },
             kind = json.optString("kind"),
-            category = json.optString("category").ifBlank { "Other" },
-            description = json.optString("description"),
+            engineCategory = json.optString("category").ifBlank { "Other" },
+            engineDescription = json.optString("description"),
             intensity = if (json.isNull("intensity")) null else json.optString("intensity").ifEmpty { null },
             params = (json.optJSONArray("params") ?: JSONArray()).objects().map(ParamInfo::from),
         )
