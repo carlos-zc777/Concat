@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
             setContent { ConcatTheme { EngineFailedScreen(failure) } }
             return
         }
-        Smoke.run(concat)
+        // A project opened by name is the screenshots' (pantallas-corte.sh), not the export's.
+        if (opening == null) Smoke.run(concat)
         // The screen stays on while the engine runs a job (#695).
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

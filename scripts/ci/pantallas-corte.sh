@@ -16,7 +16,7 @@ tap() {
 }
 # A clip of somebody talking with pauses of 1, 1.5 and 2 seconds, in place of
 # the silent one, so the Silences tool has something to find.
-if sudo apt-get install -y -q espeak-ng ffmpeg > /dev/null 2>&1; then
+if { sudo apt-get update -q && sudo apt-get install -y -q espeak-ng ffmpeg; } > /tmp/apt.log 2>&1; then
   n=0
   for line in "Hola, bienvenidos a un nuevo video del canal." "Hoy vamos a hablar de las hormigas y de sus cultivos." "Espero que les guste, nos vemos en el próximo."; do
     n=$((n + 1)); espeak-ng -v es-419 -s 150 -w "/tmp/voz$n.wav" "$line"
@@ -26,9 +26,10 @@ if sudo apt-get install -y -q espeak-ng ffmpeg > /dev/null 2>&1; then
     -map 3:v -map "[s]" -shortest -pix_fmt yuv420p -c:v libx264 -c:a aac /tmp/voz.mp4
   ffmpeg -hide_banner -i /tmp/voz.mp4 -af silencedetect=noise=-40dB:d=0.4 -f null - 2>&1 | grep -E "Duration|silence_"
   scripts/ci/smoke-android.sh --out "$out/voz" --no-install --export /tmp/voz.mp4 apk/Concat-*.apk > /dev/null || echo "the talking clip did not export"
+else
+  echo "no voice to test with:"; tail -5 /tmp/apt.log
 fi
 adb shell am force-stop $package
-adb shell "rm -f $files/smoke-export.* /sdcard/Android/media/$package/smoke-export.*"
 adb shell cmd locale set-app-locales $package --locales es > /dev/null 2>&1
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
 shot 12 editor
@@ -38,10 +39,14 @@ adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | tr '\n' ' '; echo
 tap "Quitar [0-9]+"; shot 6 silencios-quitados
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
 adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | tr '\n' ' '; echo
-adb logcat -d | grep -E "pauses:|AndroidRuntime" | tail -20
-adb shell input keyevent KEYCODE_BACK; sleep 1
+adb logcat -d | grep -E "pauses:|AndroidRuntime: [A-Z]+ EXCEPTION" | tail -20
+adb shell input keyevent KEYCODE_HOME; sleep 3
+adb shell am force-stop $package
+adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
+sleep 10
 for panel in Efectos Filtros; do tap "$panel"; shot 6 "panel-$panel"; adb shell input keyevent KEYCODE_BACK; sleep 2; done
 adb shell am force-stop $package
+adb shell "rm -f $files/smoke-export.* /sdcard/Android/media/$package/smoke-export.*"
 adb shell am start -W -n $package/app.concat.editor.MainActivity
 shot 8 inicio
 adb shell input tap 960 2230; shot 4 ajustes
