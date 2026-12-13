@@ -8,12 +8,15 @@ mkdir -p "$out"
 shot() { sleep "$1"; adb exec-out screencap -p > "$out/$2.png" || true; }
 # Taps the first thing on screen whose text or description is $1.
 tap() {
+  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   local at
   at=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 \
     | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}')
   if [ -n "$at" ]; then adb shell input tap $at; else echo "not on screen: $1"; fi
 }
+# The emulator's own apps stall now and then, and their dialog covers ours.
+adb shell settings put global hide_error_dialogs 1
 # A clip of somebody talking with pauses of 1, 1.5 and 2 seconds, in place of
 # the silent one, so the Silences tool has something to find.
 if { sudo apt-get update -q && sudo apt-get install -y -q espeak-ng ffmpeg; } > /tmp/apt.log 2>&1; then
