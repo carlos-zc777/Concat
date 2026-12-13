@@ -887,6 +887,16 @@ pub struct TranscribeRequest {
     pub language: Option<String>,
 }
 
+/// What [`Transcriber::voice`] heard.
+#[derive(Clone, Debug)]
+pub struct Voice {
+    /// The stretches of speech, in order: seconds from the window's start.
+    pub spans: Vec<(f64, f64)>,
+    /// The detector left out more sound as loud as speech than it kept -
+    /// music over the voice, say - so it may have missed some.
+    pub unsure: bool,
+}
+
 struct LoadedModel {
     id: String,
     /// Loaded for the GPU; the measurement in the tests also runs one on
@@ -1398,6 +1408,47 @@ impl Transcriber {
         // Laid out as every recogniser's words are.
         let words: Vec<Word> = lines.into_iter().flat_map(|line| line.words).collect();
         Ok(captions(&words, Layout::default()))
+    }
+
+    /// Where someone speaks in `window` seconds of a file's sound from
+    /// `start`, by the voice detector alone: no model to download, and no
+    /// words. Blocks for the whole run, in the transcription's own slot.
+    pub fn voice(
+        &self,
+        dirs: &AppDirs,
+        path: &str,
+        stream: Option<u32>,
+        start: f64,
+        window: f64,
+    ) -> Result<Voice, Halt> {
+        let job = self.gate.begin("transcription")?;
+        let cancel = job.cancel_handle();
+        if window.is_nan() || window <= 0.0 {
+            return Err("the clip covers no time".into());
+        }
+        // Before anything of ggml's runs, as in `run`.
+        cpu_backend()?;
+        let samples = read_16k(path, start, Some(window), stream)?;
+        if samples.is_empty() {
+            return Err("the clip has no audio".into());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Halt::Cancelled);
+        }
+        let threads = std::thread::available_parallelism()
+            .map(|count| count.get().saturating_sub(2).clamp(1, 8))
+            .unwrap_or(4);
+        let spans = speech_spans(dirs, &samples, threads)
+            .ok_or_else(|| "the voice detector would not run".to_owned())?;
+        let reel = SpeechReel::cut(&samples, &spans);
+        let unsure =
+            Doubt::measure(&samples, &spans, &reel).is_some_and(|measure| measure.holds());
+        log::info!(
+            "pauses: speech in {} span(s) of {window:.1} s of sound{}",
+            spans.len(),
+            if unsure { ", in doubt" } else { "" },
+        );
+        Ok(Voice { spans, unsure })
     }
 
     /// Asks the running transcription to stop at its next check.

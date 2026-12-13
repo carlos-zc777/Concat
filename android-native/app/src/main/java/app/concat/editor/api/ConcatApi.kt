@@ -292,6 +292,10 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun reverseCancel(job: String) = request(method("reverse.cancel").put("job", job))
 
+    /** Starts finding where someone speaks in [clipId]; the job's name. `pauses.done` then says. */
+    suspend fun pausesFind(path: String, clipId: String): String =
+        (request(method("pauses.find").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
+
     private fun method(name: String) = JSONObject().put("method", name)
 
     private companion object {

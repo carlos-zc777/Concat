@@ -486,6 +486,18 @@ pub enum Request {
         /// The video or sound clip.
         clip_id: String,
     },
+    /// Finds where someone speaks in one clip, with the voice detector the
+    /// app carries (nothing to download), as a job ending in
+    /// [`Event::PausesDone`] or [`Event::PausesFailed`]. The clip is not
+    /// touched: what lies between the spans is the caller's to cut, with
+    /// `edit.apply`. Shares the transcription's slot.
+    #[serde(rename = "pauses.find")]
+    PausesFind {
+        /// The project folder.
+        path: String,
+        /// The video or sound clip.
+        clip_id: String,
+    },
     /// Points a clip at the reversed copy [`Event::ReverseDone`] named, its
     /// in-point at the copy's start: one undo step. Refused when the clip
     /// has moved on its file since the reverse began - the copy then covers
@@ -980,6 +992,18 @@ pub struct CaptionSegment {
     /// Its words, each timed, where they were heard; absent where not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<Vec<CaptionWord>>,
+}
+
+/// One stretch of speech in a clip, in seconds into its own sound: over
+/// the clip's speed is seconds into the clip.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeechSpan {
+    /// Where it starts.
+    pub start: f64,
+    /// Where it ends.
+    pub end: f64,
 }
 
 /// One word heard: seconds into the clip's own sound, and the word with
@@ -1550,6 +1574,30 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// A clip's speech was found. The job is over.
+    #[serde(rename = "pauses.done")]
+    PausesDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip that was heard.
+        clip_id: String,
+        /// Where someone speaks, in order; empty when nobody does.
+        speech: Vec<SpeechSpan>,
+        /// Whether the detector may have missed speech, as under loud music.
+        unsure: bool,
+    },
+    /// A clip's speech was not found. The job is over.
+    #[serde(rename = "pauses.failed")]
+    PausesFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
 }
 
 impl Event {
@@ -1583,7 +1631,9 @@ impl Event {
             | Event::SpeechFailed { job, .. }
             | Event::ReverseProgress { job, .. }
             | Event::ReverseDone { job, .. }
-            | Event::ReverseFailed { job, .. } => job,
+            | Event::ReverseFailed { job, .. }
+            | Event::PausesDone { job, .. }
+            | Event::PausesFailed { job, .. } => job,
         }
     }
 }

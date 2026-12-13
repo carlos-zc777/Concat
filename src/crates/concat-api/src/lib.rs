@@ -63,7 +63,7 @@ pub use message::{
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, ModelInfo,
     ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView,
-    ShapeCard, Started, VersionInfo, VoiceItem, Written,
+    ShapeCard, SpeechSpan, Started, VersionInfo, VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -632,6 +632,9 @@ impl Api {
             } => view(self.replace(&path, &clip_id, &file)?),
             Request::ClipsReverse { path, clip_id } => {
                 Ok(Reply::Started(self.reverse(&path, &clip_id)?))
+            }
+            Request::PausesFind { path, clip_id } => {
+                Ok(Reply::Started(self.find_pauses(&path, &clip_id)?))
             }
             Request::ClipsUseReversed {
                 path,
@@ -1283,6 +1286,55 @@ impl Api {
                     job,
                     path: project_path,
                     error: halt_error(halt, "The transcription was cancelled"),
+                },
+            }
+        })
+    }
+
+    /// [`Request::PausesFind`]: the clip's sound given to the voice
+    /// detector on the scheduler's background lane.
+    fn find_pauses(&mut self, path: &str, clip_id: &str) -> Result<Started, ApiError> {
+        let (file, stream, start, window, project_path) = {
+            let session = self.session(path)?;
+            let clip = facts(&session.document(), clip_id)?;
+            let media = clip
+                .media
+                .as_ref()
+                .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
+            (
+                media.path.clone(),
+                clip.stream,
+                clip.source_start,
+                clip.duration * clip.speed,
+                session.path().to_owned(),
+            )
+        };
+        let started = Started {
+            job: self.jobs.mint(),
+            path: project_path.clone(),
+            output: String::new(),
+        };
+        let job = started.job.clone();
+        let clip_id = clip_id.to_owned();
+        let transcriber = Arc::clone(&self.transcriber);
+        let dirs = self.dirs.clone();
+        self.background(started, "search for pauses", move || {
+            match transcriber.voice(&dirs, &file, stream, start, window) {
+                Ok(voice) => Event::PausesDone {
+                    job,
+                    path: project_path,
+                    clip_id,
+                    speech: voice
+                        .spans
+                        .into_iter()
+                        .map(|(start, end)| SpeechSpan { start, end })
+                        .collect(),
+                    unsure: voice.unsure,
+                },
+                Err(halt) => Event::PausesFailed {
+                    job,
+                    path: project_path,
+                    error: halt_error(halt, "The search was cancelled"),
                 },
             }
         })

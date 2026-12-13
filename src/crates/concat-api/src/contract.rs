@@ -96,7 +96,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "captions.transcribe"
         | "models.download"
         | "speech.speak"
-        | "clips.reverse" => of::<Started>(generator),
+        | "clips.reverse"
+        | "pauses.find" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
