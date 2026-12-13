@@ -70,6 +70,7 @@ import app.concat.editor.api.ProjectInfo
 import app.concat.editor.concat
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
+import app.concat.editor.ui.components.CorteMark
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.secondsLabel
@@ -278,7 +279,9 @@ fun ProjectsScreen(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Concat", style = ConcatType.display, color = ConcatColors.fg, modifier = Modifier.weight(1f))
+                    CorteMark()
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text("Corte", style = ConcatType.display, color = ConcatColors.fg, modifier = Modifier.weight(1f))
                     IconAction(ConcatIcons.Settings, stringResource(R.string.common_settings), onSettings)
                 }
                 if (ui.fake) {
@@ -383,20 +386,19 @@ fun ProjectsScreen(
 private fun NewProjectCard(onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(Radii.xl))
-            .background(ConcatColors.launchRaised)
-            .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.xl))
+            .background(Brush.linearGradient(listOf(ConcatColors.accent, ConcatColors.accentEnd)))
             .clickable(onClickLabel = stringResource(R.string.start_newProject), onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(horizontal = Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(ConcatColors.accent), contentAlignment = Alignment.Center) {
-                ConcatIcon(ConcatIcons.Plus, tint = ConcatColors.onAccent, size = 28.dp)
+            Box(Modifier.size(56.dp).clip(CircleShape).background(ConcatColors.onAccent), contentAlignment = Alignment.Center) {
+                ConcatIcon(ConcatIcons.Plus, tint = ConcatColors.accent, size = 28.dp)
             }
             Spacer(Modifier.width(Spacing.lg))
             Column {
-                Text(stringResource(R.string.start_newProject), style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.fg)
+                Text(stringResource(R.string.start_newProject), style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.onAccent)
                 Spacer(Modifier.height(2.dp))
-                Text(stringResource(R.string.phoneProjects_newTagline), style = ConcatType.label, color = ConcatColors.fgMuted)
+                Text(stringResource(R.string.phoneProjects_newTagline), style = ConcatType.label, color = ConcatColors.onAccent)
             }
         }
     }
@@ -405,12 +407,13 @@ private fun NewProjectCard(onClick: () -> Unit) {
 @Composable
 private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, note: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Column(
-        modifier.height(88.dp).clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)
+        modifier.height(96.dp).clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)
+            .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.lg))
             .clickable(enabled = enabled, onClick = onClick).padding(Spacing.md),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(ConcatColors.raised), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(Radii.md)).background(ConcatColors.accentSoft), contentAlignment = Alignment.Center) {
                 ConcatIcon(icon, tint = if (enabled) ConcatColors.accent else ConcatColors.fgDim, size = 18.dp)
             }
             Spacer(Modifier.weight(1f))
@@ -463,7 +466,7 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
             onLongClickLabel = stringResource(R.string.trackHeader_more),
         ),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(0.92f).clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)) {
             if (card.thumbnail != null) {
                 Image(card.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {

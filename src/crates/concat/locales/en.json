@@ -612,6 +612,7 @@
   "phoneProjects.stopSearching": "Stop searching",
   "phoneProjects.untitled": "Untitled",
   "phoneSettings.app": "App",
+  "phoneSettings.basedOn": "Based on Concat, by Jareer Abdullah. Free software under the AGPL-3.0; source code:",
   "phoneSettings.captionsModels": "Captions models",
   "phoneSettings.copied": "Copied",
   "phoneSettings.copyDetails": "Copy details for a bug report",

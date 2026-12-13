@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Corte" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/corte_page</item>
+        <item name="android:windowSplashScreenBackground">#060B14</item>
+    </style>
+</resources>

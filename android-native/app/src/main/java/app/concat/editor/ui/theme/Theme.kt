@@ -25,34 +25,36 @@ import app.concat.editor.R
 import app.concat.editor.api.ClipKind
 
 /*
- * Concat's identity on the phone: the desktop's dark theme
- * (src/crates/concat/ui/theme/dark.slint) as Compose tokens. One accent,
- * lime, for every primary action, the selection and the playhead.
+ * Corte's identity: night blue surfaces and one accent, cyan, for every
+ * primary action, the selection and the playhead. The names of the tokens
+ * are Concat's, which Corte is based on.
  */
 
-/** Surfaces, text, accent and status: dark.slint's values. */
+/** Surfaces, text, accent and status. */
 object ConcatColors {
-    val page = Color(0xFF0E0E10)
-    val launchPanel = Color(0xFF161619)
-    val launchRaised = Color(0xFF1E1E22)
-    val launchField = Color(0xFF26262B)
-    val fieldActive = Color(0xFF313138)
-    val panel = Color(0xFF212123)
-    val raised = Color(0xFF2B2B2E)
-    val well = Color(0xFF19191B)
-    val line = Color(0x1AFFFFFF)
-    val lineStrong = Color(0x33FFFFFF)
+    val page = Color(0xFF060B14)
+    val launchPanel = Color(0xFF0C1523)
+    val launchRaised = Color(0xFF132033)
+    val launchField = Color(0xFF1A2B44)
+    val fieldActive = Color(0xFF26405F)
+    val panel = Color(0xFF0F1A2B)
+    val raised = Color(0xFF1A2A42)
+    val well = Color(0xFF0A1220)
+    val line = Color(0x248FD3FF)
+    val lineStrong = Color(0x408FD3FF)
 
-    val fg = Color(0xFFF5F5F7)
-    val fgMuted = Color(0xFFA1A1A6)
-    val fgDim = Color(0xFF6E6E73)
+    val fg = Color(0xFFF0FAFF)
+    val fgMuted = Color(0xFF9DB2C9)
+    val fgDim = Color(0xFF7188A1)
     val fgHot = Color(0xFFFFFFFF)
 
-    val accent = Color(0xFFCBF53F)
-    val accentHover = Color(0xFFD9FF63)
-    val accentSoft = Color(0x33CBF53F)
-    /** Ink on the accent: text and icons on a lime button. */
-    val onAccent = Color(0xFF15220A)
+    val accent = Color(0xFF00DFFF)
+    val accentHover = Color(0xFF6BEEFF)
+    val accentSoft = Color(0x3300DFFF)
+    /** Where the accent's gradient ends: the New project card and the Export button. */
+    val accentEnd = Color(0xFF2FA8FF)
+    /** Ink on the accent: text and icons on a cyan button. */
+    val onAccent = Color(0xFF04222B)
 
     val green = Color(0xFF30D158)
     val warn = Color(0xFFFFB340)
@@ -127,18 +129,18 @@ object Spacing {
 
 /** Corner radii. */
 object Radii {
-    val xs = 4.dp
-    val sm = 6.dp
-    val md = 10.dp
-    val lg = 14.dp
-    val xl = 20.dp
+    val xs = 6.dp
+    val sm = 9.dp
+    val md = 13.dp
+    val lg = 18.dp
+    val xl = 26.dp
 }
 
 /** The editor's fixed measurements (MOBILE_DESIGN.md). */
 object Dimens {
     val topBar = 48.dp
     val transport = 44.dp
-    val toolbar = 72.dp
+    val toolbar = 78.dp
     val mainTrack = 56.dp
     val overlayLane = 32.dp
     val emptyLane = 20.dp

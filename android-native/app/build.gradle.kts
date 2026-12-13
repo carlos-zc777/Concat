@@ -138,6 +138,13 @@ abstract class ConcatLocales : DefaultTask() {
         return out
     }
 
+    // The locale files stay Concat's; the words on this app's screen say
+    // Corte, except the line that credits Concat. Problems go to this
+    // fork, not to Concat's own tracker.
+    private fun branded(key: String, text: String): String =
+        if (key == "phoneSettings.basedOn") text
+        else text.split("jub0t/Concat").joinToString("carlos-zc777/Concat") { it.replace("Concat", "Corte") }
+
     @TaskAction
     fun run() {
         val wanted = sortedSetOf<String>()
@@ -172,7 +179,7 @@ abstract class ConcatLocales : DefaultTask() {
                 val value = data[key] as? String ?: continue
                 val formatted = Regex("""\{\d+\}""").containsMatchIn(english[key] as String)
                 val attr = if (formatted) "" else " formatted=\"false\""
-                body.append("    <string name=\"${key.replace('.', '_')}\"$attr>${xml(value, formatted)}</string>\n")
+                body.append("    <string name=\"${key.replace('.', '_')}\"$attr>${xml(branded(key, value), formatted)}</string>\n")
             }
             body.append("</resources>\n")
             out.resolve(qualifier(code)).apply { mkdirs() }.resolve("strings.xml").writeText(body.toString())

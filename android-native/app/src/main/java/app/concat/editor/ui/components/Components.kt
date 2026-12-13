@@ -39,7 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,7 +82,7 @@ fun IconAction(
     ) { ConcatIcon(icon, tint = tint, size = size, label = label) }
 }
 
-/** The primary action: solid lime, dark ink. */
+/** The primary action: the cyan gradient, dark ink. */
 @Composable
 fun AccentButton(
     text: String,
@@ -94,7 +96,10 @@ fun AccentButton(
         modifier
             .height(height)
             .clip(RoundedCornerShape(height / 2))
-            .background(if (enabled) ConcatColors.accent else ConcatColors.raised)
+            .background(
+                if (enabled) Brush.horizontalGradient(listOf(ConcatColors.accent, ConcatColors.accentEnd))
+                else SolidColor(ConcatColors.raised),
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
@@ -131,7 +136,7 @@ fun GhostButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
-/** A choice among a few: lime outline and text when picked. */
+/** A choice among a few: cyan outline and text when picked. */
 @Composable
 fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val shape = RoundedCornerShape(16.dp)
@@ -150,7 +155,7 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
     }
 }
 
-/** A labelled slider with its value on the right, lime on a dark rail. */
+/** A labelled slider with its value on the right, cyan on a dark rail. */
 @Composable
 fun ValueSlider(
     label: String,
@@ -247,7 +252,7 @@ fun ToolPanel(
     }
 }
 
-/** One tool of the bottom toolbar: the glyph over its 11sp label. */
+/** One tool of the bottom toolbar: the glyph, on a cyan pill when active, over its 11sp label. */
 @Composable
 fun ToolButton(
     icon: ImageVector,
@@ -275,8 +280,11 @@ fun ToolButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        ConcatIcon(icon, tint = if (active) ConcatColors.accent else ConcatColors.fg, size = 24.dp)
-        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier.width(46.dp).height(30.dp).clip(CircleShape).background(if (active) ConcatColors.accentSoft else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) { ConcatIcon(icon, tint = if (active) ConcatColors.accent else ConcatColors.fg, size = 23.dp) }
+        Spacer(Modifier.height(3.dp))
         Text(
             label,
             style = ConcatType.caption,

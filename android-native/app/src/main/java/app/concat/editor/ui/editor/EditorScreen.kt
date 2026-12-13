@@ -499,7 +499,7 @@ private fun TopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconAction(ConcatIcons.Close, stringResource(R.string.phoneEditor_saveAndClose), onClose)
-        Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = stringResource(R.string.phoneCommon_rename), onClick = onRename), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = stringResource(R.string.phoneCommon_rename), onClick = onRename), contentAlignment = Alignment.CenterStart) {
             Text(name, style = ConcatType.heading, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = Spacing.sm))
         }
         if (resolution.isNotEmpty()) {
@@ -568,8 +568,12 @@ private fun Transport(
 
 @Composable
 private fun Toolbar(tools: List<Tool>, key: String) {
-    Box(Modifier.fillMaxWidth().height(Dimens.toolbar).background(ConcatColors.launchPanel)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(ConcatColors.line))
+    // A floating bar: rounded, clear of the screen's edges.
+    Box(
+        Modifier.fillMaxWidth().height(Dimens.toolbar).padding(start = Spacing.sm, end = Spacing.sm, top = Spacing.xs, bottom = Spacing.xs)
+            .clip(RoundedCornerShape(Radii.xl)).background(ConcatColors.launchRaised)
+            .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.xl)),
+    ) {
         // Keyed by what is selected, not by the tools' states, so a tool
         // lighting up does not swap the row (and lose its scroll).
         Crossfade(targetState = key, animationSpec = Motion.tweenShort(), label = "toolbar") { _ ->
