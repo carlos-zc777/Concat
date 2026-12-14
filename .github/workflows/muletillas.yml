@@ -1,0 +1,28 @@
+name: Medir muletillas
+on:
+  push:
+    branches: [prueba-muletillas]
+permissions:
+  contents: read
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        modelo: [base, small]
+        idioma: [es, en]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg cmake > /dev/null
+      - run: |
+          git clone -q --depth 1 -b v1.8.3 https://github.com/ggml-org/whisper.cpp w
+          cmake -S w -B w/b -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build w/b -j4 --target whisper-cli > /dev/null
+          curl -sSLf -o m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${{ matrix.modelo }}.bin
+      - run: python3 medir.py ${{ matrix.idioma }} ${{ matrix.modelo }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r-${{ matrix.idioma }}-${{ matrix.modelo }}
+          path: res.json
