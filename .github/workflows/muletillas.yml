@@ -1,7 +1,6 @@
 name: Medir muletillas
 on:
-  push:
-    branches: [prueba-muletillas]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
