@@ -129,7 +129,7 @@ data class PausesUi(
 )
 
 /** What of a clip decides where its speech falls. */
-private fun soundOf(clip: Clip): List<Any> = listOf(clip.id, clip.mediaId, clip.start, clip.duration, clip.sourceStart, clip.speed)
+internal fun soundOf(clip: Clip): List<Any> = listOf(clip.id, clip.mediaId, clip.start, clip.duration, clip.sourceStart, clip.speed)
 
 /** Finding one project's pauses: `pauses.find` as a job, its answer held for choosing, then cut through the editor. */
 class PausesViewModel(application: Application, private val path: String) : AndroidViewModel(application) {

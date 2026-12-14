@@ -44,6 +44,48 @@ adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
 adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | tr '\n' ' '; echo
 adb logcat -d | grep -E "pauses:|AndroidRuntime: [A-Z]+ EXCEPTION" | tail -20
 adb shell input keyevent KEYCODE_HOME; sleep 3
+# Real talk with "eh" and "este" in it (Tele con Ciencia, UNAM, CC BY-SA 4.0),
+# fetched for the run and kept nowhere, for the Fillers tool.
+python3 - <<'PY'
+import json, time, urllib.request
+want = ["este libro eh cuando lo publicaron", "que luego eh pueden afectar", "bien es un s", "pues platiquenos que este este"]
+got = {}
+for q in ("eh", "este%20platiquenos"):
+    u = f"https://datasets-server.huggingface.co/search?dataset=ciempiess/tele_con_ciencia&config=tele_con_ciencia&split=train&query={q}&length=65"
+    for _ in range(10):
+        try:
+            d = json.load(urllib.request.urlopen(u, timeout=60))
+            if d.get("rows"): break
+        except Exception as e: print("again:", e)
+        time.sleep(10)
+    else: continue
+    for r in d["rows"]:
+        for i, w in enumerate(want):
+            t = r["row"]["normalized_text"]
+            if t.startswith(w) and i not in got:
+                got[i] = t; open(f"/tmp/mul{i}", "wb").write(urllib.request.urlopen(r["row"]["audio"][0]["src"], timeout=60).read())
+print("said:", [got[i] for i in sorted(got)])
+PY
+n=$(ls /tmp/mul[0-9] 2>/dev/null | wc -l)
+if [ "$n" -gt 0 ]; then
+  ffmpeg -v error -y $(for f in /tmp/mul[0-9]; do echo "-i $f"; done) -f lavfi -i testsrc2=s=540x960:r=30 -filter_complex \
+    "concat=n=$n:v=0:a=1[s]" -map $n:v -map "[s]" -shortest -pix_fmt yuv420p -c:v libx264 -c:a aac /tmp/mul.mp4
+  scripts/ci/smoke-android.sh --out "$out/mul" --no-install --export /tmp/mul.mp4 apk/Concat-*.apk > /dev/null || echo "the filler clip did not export"
+  adb shell am force-stop $package
+  adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
+  sleep 10
+  words() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | tr '\n' ' '; echo; }
+  tap Muletillas; shot 4 muletillas-1
+  tap Descargar
+  for _ in $(seq 1 40); do sleep 5; words | grep -q '%' || break; done
+  shot 2 muletillas-2; tap "Buscar muletillas"; shot 3 muletillas-3
+  for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
+  shot 1 muletillas-4; words
+  tap "Desactivar todos los .*"; shot 2 muletillas-5
+  tap "Quitar [0-9]+"; shot 6 muletillas-6; words
+  adb logcat -d | grep -E "fillers:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
+  adb shell input keyevent KEYCODE_HOME; sleep 3
+fi
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
 sleep 10

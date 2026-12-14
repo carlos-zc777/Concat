@@ -61,7 +61,7 @@ pub use wire::{Command, VideoSettings};
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
-    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, ModelInfo,
+    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, FillerInfo, JobState, JobStatus, ModelInfo,
     ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView,
     ShapeCard, SpeechSpan, Started, VersionInfo, VoiceItem, Written,
 };
@@ -633,6 +633,14 @@ impl Api {
             Request::ClipsReverse { path, clip_id } => {
                 Ok(Reply::Started(self.reverse(&path, &clip_id)?))
             }
+            Request::FillersFind {
+                path,
+                clip_id,
+                model,
+                language,
+            } => Ok(Reply::Started(
+                self.find_fillers(&path, &clip_id, model, language)?,
+            )),
             Request::PausesFind { path, clip_id } => {
                 Ok(Reply::Started(self.find_pauses(&path, &clip_id)?))
             }
@@ -1286,6 +1294,85 @@ impl Api {
                     job,
                     path: project_path,
                     error: halt_error(halt, "The transcription was cancelled"),
+                },
+            }
+        })
+    }
+
+    /// [`Request::FillersFind`]: the clip heard for its filler words on the
+    /// scheduler's background lane.
+    fn find_fillers(
+        &mut self,
+        path: &str,
+        clip_id: &str,
+        model: String,
+        language: String,
+    ) -> Result<Started, ApiError> {
+        let (request, project_path) = {
+            let session = self.session(path)?;
+            let clip = facts(&session.document(), clip_id)?;
+            let media = clip
+                .media
+                .as_ref()
+                .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
+            let request = concat_speech::transcribe::TranscribeRequest {
+                path: media.path.clone(),
+                audio_stream: clip.stream,
+                source_start: clip.source_start,
+                window: clip.duration * clip.speed,
+                language: Some(language),
+                model_id: model,
+            };
+            (request, session.path().to_owned())
+        };
+        let started = Started {
+            job: self.jobs.mint(),
+            path: project_path.clone(),
+            output: String::new(),
+        };
+        let job = started.job.clone();
+        let clip_id = clip_id.to_owned();
+        let transcriber = Arc::clone(&self.transcriber);
+        let dirs = self.dirs.clone();
+        let events = Arc::clone(&self.events);
+        self.background(started, "search for fillers", move || {
+            let said = |stage: concat_speech::JobStage| {
+                let (stage, fraction) = match stage {
+                    concat_speech::JobStage::Reading => ("reading", 0.0),
+                    concat_speech::JobStage::Loading
+                    | concat_speech::JobStage::Fetching { .. } => ("loading", 0.0),
+                    concat_speech::JobStage::Working { done, .. } => ("hearing", done),
+                };
+                events(Event::FillersProgress {
+                    job: job.clone(),
+                    path: project_path.clone(),
+                    stage: stage.to_owned(),
+                    fraction,
+                });
+            };
+            let found = transcriber.fillers(&dirs, &request, said);
+            match found {
+                Ok(fillers) => Event::FillersDone {
+                    job,
+                    path: project_path,
+                    clip_id,
+                    fillers: fillers
+                        .into_iter()
+                        .map(|filler| FillerInfo {
+                            start: filler.start,
+                            end: filler.end,
+                            text: filler.text,
+                            before: filler.before,
+                            after: filler.after,
+                            maybe: filler.maybe,
+                            clean: filler.clean,
+                        })
+                        .collect(),
+                },
+                Err(halt) => Event::FillersFailed {
+                    job,
+                    path: project_path,
+                    error: halt_error(halt, "The search was cancelled"),
                 },
             }
         })

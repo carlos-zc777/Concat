@@ -107,7 +107,8 @@ impl Book {
             | Event::ModelsFailed { error, .. }
             | Event::SpeechFailed { error, .. }
             | Event::ReverseFailed { error, .. }
-            | Event::PausesFailed { error, .. } => {
+            | Event::PausesFailed { error, .. }
+            | Event::FillersFailed { error, .. } => {
                 status.state = if error.code == ErrorCode::Cancelled {
                     JobState::Cancelled
                 } else {
@@ -117,11 +118,15 @@ impl Book {
             }
             Event::CaptionsProgress {
                 stage, fraction, ..
+            }
+            | Event::FillersProgress {
+                stage, fraction, ..
             } => {
                 status.stage = Some(stage.clone());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
-            Event::CaptionsDone { .. } | Event::ModelsDone { .. } | Event::PausesDone { .. } => {
+            Event::CaptionsDone { .. } | Event::ModelsDone { .. } | Event::PausesDone { .. }
+            | Event::FillersDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
             }

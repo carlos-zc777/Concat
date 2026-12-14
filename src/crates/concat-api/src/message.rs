@@ -498,6 +498,22 @@ pub enum Request {
         /// The video or sound clip.
         clip_id: String,
     },
+    /// Hears the filler words in one clip ("eh", "mmm", "uh", "um") and
+    /// finds where to cut each, as a job: [`Event::FillersProgress`] as it
+    /// goes, ending in [`Event::FillersDone`] or [`Event::FillersFailed`].
+    /// The clip is not touched. Shares the transcription's slot, and
+    /// `captions.cancel` stops it.
+    #[serde(rename = "fillers.find")]
+    FillersFind {
+        /// The project folder.
+        path: String,
+        /// The video or sound clip.
+        clip_id: String,
+        /// The downloaded whisper model that hears it.
+        model: String,
+        /// The language spoken: "es" or "en".
+        language: String,
+    },
     /// Points a clip at the reversed copy [`Event::ReverseDone`] named, its
     /// in-point at the copy's start: one undo step. Refused when the clip
     /// has moved on its file since the reverse began - the copy then covers
@@ -992,6 +1008,29 @@ pub struct CaptionSegment {
     /// Its words, each timed, where they were heard; absent where not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<Vec<CaptionWord>>,
+}
+
+/// One filler word heard in a clip, and where to cut it, in seconds into
+/// the clip's own sound.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FillerInfo {
+    /// Where the cut starts.
+    pub start: f64,
+    /// Where the cut ends.
+    pub end: f64,
+    /// The word, as heard.
+    pub text: String,
+    /// A few words said before it.
+    pub before: String,
+    /// A few words said after it.
+    pub after: String,
+    /// A word that is only sometimes a filler ("este"): a person decides.
+    pub maybe: bool,
+    /// The sound dips on both sides of it. One that is not clean runs into
+    /// a neighbour, and cutting it may take some of that word.
+    pub clean: bool,
 }
 
 /// One stretch of speech in a clip, in seconds into its own sound: over
@@ -1574,6 +1613,41 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// A search for filler words moved on.
+    #[serde(rename = "fillers.progress")]
+    FillersProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// "reading" the sound, "loading" the model, or "hearing".
+        stage: String,
+        /// How far the hearing is, `0..=1`.
+        fraction: f32,
+    },
+    /// A clip's filler words were found. The job is over.
+    #[serde(rename = "fillers.done")]
+    FillersDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip that was heard.
+        clip_id: String,
+        /// The fillers, in order; empty when there are none.
+        fillers: Vec<FillerInfo>,
+    },
+    /// A clip's filler words were not found. The job is over.
+    #[serde(rename = "fillers.failed")]
+    FillersFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why: [`ErrorCode::Cancelled`] when asked to stop, otherwise what
+        /// went wrong.
+        error: ApiError,
+    },
     /// A clip's speech was found. The job is over.
     #[serde(rename = "pauses.done")]
     PausesDone {
@@ -1633,7 +1707,10 @@ impl Event {
             | Event::ReverseDone { job, .. }
             | Event::ReverseFailed { job, .. }
             | Event::PausesDone { job, .. }
-            | Event::PausesFailed { job, .. } => job,
+            | Event::PausesFailed { job, .. }
+            | Event::FillersProgress { job, .. }
+            | Event::FillersDone { job, .. }
+            | Event::FillersFailed { job, .. } => job,
         }
     }
 }

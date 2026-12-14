@@ -296,6 +296,11 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun pausesFind(path: String, clipId: String): String =
         (request(method("pauses.find").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
 
+    /** Starts hearing [clipId] for filler words; the job's name. `fillers.done` then lists them. */
+    suspend fun fillersFind(path: String, clipId: String, model: String, language: String): String =
+        (request(method("fillers.find").put("path", path).put("clipId", clipId).put("model", model).put("language", language)) as JSONObject)
+            .getString("job")
+
     private fun method(name: String) = JSONObject().put("method", name)
 
     private companion object {

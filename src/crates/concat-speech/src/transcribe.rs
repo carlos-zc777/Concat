@@ -38,7 +38,7 @@ use concat_host::{AppDirs, SingleFlight};
 use concat_media::{AudioDecoder, AudioOptions, SampleFormat};
 use serde::{Deserialize, Serialize};
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperSegment,
+    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperSegment,
     WhisperState, WhisperVadContext, WhisperVadContextParams, WhisperVadParams,
 };
 
@@ -1449,6 +1449,183 @@ impl Transcriber {
             if unsure { ", in doubt" } else { "" },
         );
         Ok(Voice { spans, unsure })
+    }
+
+    /// The filler words in one clip's audio window, and where to cut them:
+    /// see [`crate::fillers`]. Times are from the window's start. Needs a
+    /// downloaded whisper model and a language that has fillers listed.
+    /// Blocks for the whole run, in the transcription's own slot.
+    pub fn fillers(
+        &self,
+        dirs: &AppDirs,
+        request: &TranscribeRequest,
+        mut progress: impl FnMut(JobStage),
+    ) -> Result<Vec<crate::fillers::Filler>, Halt> {
+        use crate::fillers;
+        /// The longest sound whisper is given at once, in seconds: one of
+        /// its windows, so the line it is shown first stands before all of
+        /// it. Cut no shorter than the second, where it is quietest.
+        const LONGEST: f64 = 28.0;
+        const SHORTEST: f64 = 18.0;
+
+        let job = self.gate.begin("transcription")?;
+        let cancel = job.cancel_handle();
+        let language = asked_language(request.language.as_deref())?.unwrap_or("en");
+        let lexicon = fillers::lexicon(language)
+            .ok_or_else(|| format!("no filler words are listed for {language:?}"))?;
+        if english_only(&request.model_id) && language != "en" {
+            return Err("this model hears English alone".into());
+        }
+        let preset = match request.model_id.as_str() {
+            "tiny.en" => DtwModelPreset::TinyEn,
+            "tiny" => DtwModelPreset::Tiny,
+            "base.en" => DtwModelPreset::BaseEn,
+            "base" => DtwModelPreset::Base,
+            "small.en" => DtwModelPreset::SmallEn,
+            "small" => DtwModelPreset::Small,
+            other => return Err(format!("the model {other} does not time its words").into()),
+        };
+        let path = model_file(dirs, &request.model_id)?;
+        if !path.is_file() {
+            return Err(format!("model {} is not downloaded", request.model_id).into());
+        }
+        if request.window.is_nan() || request.window <= 0.0 {
+            return Err("the clip covers no time".into());
+        }
+        cpu_backend()?;
+        progress(JobStage::Reading);
+        let samples = read_16k(
+            &request.path,
+            request.source_start,
+            Some(request.window),
+            request.audio_stream,
+        )?;
+        if samples.is_empty() {
+            return Err("the clip has no audio".into());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Halt::Cancelled);
+        }
+        let threads = std::thread::available_parallelism()
+            .map(|count| count.get().saturating_sub(2).clamp(1, 8))
+            .unwrap_or(4);
+        let (reel, _) = hear(
+            &samples,
+            speech_spans(dirs, &samples, threads),
+            Recipe::SHIPPED,
+        );
+        if reel.samples.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // A context of its own: the one kept for captions does not time its
+        // words by DTW, which has to be asked for as the model loads.
+        progress(JobStage::Loading);
+        let mut context_params = WhisperContextParameters::default();
+        context_params.use_gpu(false);
+        context_params.dtw_parameters(DtwParameters {
+            mode: DtwMode::ModelPreset {
+                model_preset: preset,
+            },
+            ..DtwParameters::default()
+        });
+        let context = WhisperContext::new_with_params(&path, context_params)
+            .map_err(|error| format!("could not load the model: {error}"))?;
+        let mut state = context
+            .create_state()
+            .map_err(|error| format!("could not start listening: {error}"))?;
+        let eot = context.token_eot();
+
+        let frame = SAMPLE_RATE as usize / 100;
+        let heard = fillers::levels(&reel.samples);
+        let mut words: Vec<Word> = Vec::new();
+        let mut from = 0;
+        while from < heard.len() {
+            let left = heard.len() - from;
+            let to = if left as f64 <= LONGEST * 100.0 {
+                heard.len()
+            } else {
+                let near = from + (SHORTEST * 100.0) as usize;
+                let far = from + (LONGEST * 100.0) as usize;
+                fillers::quietest(&heard, near, far).max(from + 1)
+            };
+            progress(JobStage::Working {
+                done: from as f32 / heard.len() as f32,
+                next: to as f32 / heard.len() as f32,
+            });
+            let mut piece =
+                reel.samples[from * frame..(to * frame).min(reel.samples.len())].to_vec();
+            // Whisper does not read less than a second.
+            piece.resize(piece.len().max(SAMPLE_RATE as usize * 11 / 10), 0.0);
+
+            let mut params = FullParams::new(SamplingStrategy::Greedy {
+                best_of: Recipe::SHIPPED.best_of,
+            });
+            params.set_n_threads(threads as i32);
+            params.set_language(Some(language));
+            params.set_print_special(false);
+            params.set_print_progress(false);
+            params.set_print_realtime(false);
+            params.set_print_timestamps(false);
+            params.set_token_timestamps(true);
+            params.set_suppress_blank(true);
+            params.set_no_context(true);
+            params.set_initial_prompt(lexicon.prompt);
+            // SAFETY: as in `run`: `cancel` lives until `full` has returned.
+            unsafe {
+                params.set_abort_callback(Some(abort_when_set));
+                params
+                    .set_abort_callback_user_data(Arc::as_ptr(&cancel) as *mut std::ffi::c_void);
+            }
+            let run = state.full(params, &piece);
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Halt::Cancelled);
+            }
+            run.map_err(|error| format!("could not listen to the clip: {error}"))?;
+
+            let tokens: Vec<HeardToken> = state
+                .as_iter()
+                .flat_map(|segment| {
+                    (0..segment.n_tokens())
+                        .filter_map(|index| {
+                            let token = segment.get_token(index)?;
+                            let data = token.token_data();
+                            let bytes = token.to_bytes().ok()?.to_vec();
+                            // Punctuation is put somewhere in the pause after
+                            // its word: it says nothing of when the word was.
+                            let says = bytes.iter().any(|b| b.is_ascii_alphanumeric() || *b >= 0x80);
+                            let at = if says { data.t_dtw.max(0) } else { 0 };
+                            (data.id < eot).then_some(HeardToken {
+                                bytes,
+                                t0: at,
+                                t1: at,
+                                p: data.p,
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            let offset = from as f64 / 100.0;
+            words.extend(token_words(&tokens).into_iter().map(|word| Word {
+                start: reel.to_source(offset + word.start),
+                end: reel.to_source(offset + word.end),
+                ..word
+            }));
+            from = to;
+        }
+        let found = fillers::find(
+            &words,
+            &fillers::levels(&samples),
+            fillers::voice_level(&heard),
+            lexicon,
+        );
+        log::info!(
+            "fillers: {} of {} word(s) heard, {} clean to cut",
+            found.len(),
+            words.len(),
+            found.iter().filter(|filler| filler.clean).count(),
+        );
+        Ok(found)
     }
 
     /// Asks the running transcription to stop at its next check.
