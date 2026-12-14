@@ -10,7 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modelo: [base]
+        modelo: [small]
+        frase: [0, 1, 2]
         idioma: [es]
     steps:
       - uses: actions/checkout@v4
@@ -21,9 +22,15 @@ jobs:
           git clone -q --depth 1 -b v1.8.3 https://github.com/ggml-org/whisper.cpp w
           cmake -S w -B w/b -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build w/b -j4 --target whisper-cli > /dev/null
           curl -sSLf -o m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${{ matrix.modelo }}.bin
-      - run: python3 medir.py ${{ matrix.idioma }} ${{ matrix.modelo }}
+      - env: {FRASE_N: "${{ matrix.frase }}"}
+        run: python3 medir.py ${{ matrix.idioma }} ${{ matrix.modelo }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r-${{ matrix.idioma }}-${{ matrix.modelo }}
+          name: r-${{ matrix.frase }}
           path: res.json
+      - uses: actions/upload-artifact@v4
+        if: matrix.frase == 0
+        with:
+          name: clips
+          path: clips
