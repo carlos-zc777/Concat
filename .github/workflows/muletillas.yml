@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modelo: [base, small]
+        modelo: [base]
         idioma: [es, en]
     steps:
       - uses: actions/checkout@v4

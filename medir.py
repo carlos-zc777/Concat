@@ -36,24 +36,37 @@ def wer(a, b):
         p, f[0] = f[0], i
         for j, y in enumerate(b, 1): p, f[j] = f[j], min(f[j] + 1, f[j-1] + 1, p + (x != y))
     return f[-1], len(a)
-res = []; tot = {k: collections.Counter() for k in ("normal", "frase")}
-for n, f in enumerate(filas):
+
+import array, io, math, zipfile, difflib
+def energia(w):
+    import wave
+    a = array.array("h", wave.open(w).readframes(10**9))
+    return [round(10 * math.log10(sum(x * x for x in a[k:k+160]) / 160 / 32768**2 + 1e-10), 1) for k in range(0, len(a) - 159, 160)]
+def intervalos(tg):
+    t = tg.split('name = "phones"')[0]
+    return [(float(a), float(b), w.lower()) for a, b, w in re.findall(r'xmin = ([\d.]+)\s*\n\s*xmax = ([\d.]+)\s*\n\s*text = "([^"]*)"', t) if w.strip()]
+norm = lambda t: re.sub(r"[^a-z' ]", "", t.lower().replace("-", " ")).split()
+ref = {}
+if idioma == "en":
+    z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen("https://huggingface.co/datasets/amaai-lab/DisfluencySpeech/resolve/main/MFA.zip", timeout=600).read()))
+    tgs = [n for n in z.namelist() if n.lower().endswith(".textgrid")]
+    print("INFO", len(z.namelist()), len(tgs), z.namelist()[:3])
+    if tgs: print("INFO", z.read(tgs[0]).decode("utf-8", "replace")[:500])
+    for n in tgs:
+        iv = intervalos(z.read(n).decode("utf-8", "replace")); ref["".join(norm(" ".join(w for _, _, w in iv)))] = iv
+claves = list(ref); res = []; sin = 0
+for f in filas:
     r = f["row"]; open("a", "wb").write(pedir(r["audio"][0]["src"]))
     subprocess.run("ffmpeg -v error -y -i a -ar 16000 -ac 1 a.wav", shell=True, check=True)
-    verdad = r[campo]; o = {"verdad": verdad}
-    for k in tot:
-        c = ["w/b/bin/whisper-cli", "-m", "m.bin", "-l", idioma, "-bs", "1", "-bo", "5", "-t", "4", "-np", "-ojf", "-of", "s", "a.wav"]
-        if k == "frase": c += ["--prompt", FRASE]
-        subprocess.run(c, check=True, capture_output=True)
-        j = json.loads(open("s.json", "rb").read().decode("utf-8", "replace"))
-        t = " ".join(s["text"] for s in j["transcription"]); o[k] = t
-        o[k + "_tok"] = [(x["text"], x["offsets"]["from"], x["offsets"]["to"]) for s in j["transcription"] for x in s["tokens"] if not x["text"].startswith("[_")]
-        v, h = len(MUL.findall(limpio(verdad))), len(MUL.findall(limpio(t)))
-        T = tot[k]; T["hay"] += v; T["oidas"] += min(v, h); T["inventadas"] += max(0, h - v)
-        e, m = wer(verdad, t); T["err"] += e; T["pal"] += m
-        v, h = (len(re.findall(r"\beste\b", limpio(x))) for x in (verdad, t))
-        T["este_hay"] += v; T["este_oidas"] += min(v, h)
-    res.append(o)
+    subprocess.run(["w/b/bin/whisper-cli", "-m", "m.bin", "-l", idioma, "-bs", "1", "-bo", "5", "-t", "4", "-np", "-nfa", "-dtw", modelo, "-ojf", "-of", "s", "--prompt", FRASE, "a.wav"], check=True, capture_output=True)
+    j = json.loads(open("s.json", "rb").read().decode("utf-8", "replace"))
+    tok = [(x["text"], x["offsets"]["from"], x["offsets"]["to"], x["t_dtw"], round(x["p"], 2)) for s in j["transcription"] for x in s["tokens"] if not x["text"].startswith("[_")]
+    iv = None
+    if ref:
+        c = "".join(norm(r[campo])); iv = ref.get(c)
+        if iv is None:
+            m = difflib.get_close_matches(c, claves, 1, 0.9); iv = ref[m[0]] if m else None
+        sin += iv is None
+    res.append(dict(verdad=r[campo], tok=tok, ref=iv, db=energia("a.wav")))
 json.dump(res, open("res.json", "w"), ensure_ascii=False)
-for k, T in tot.items(): print("RESULTADO", idioma, modelo, k, len(filas), "clips", dict(T), f"muletillas {T['oidas']/max(1,T['hay']):.0%} inventadas {T['inventadas']} error {T['err']/T['pal']:.1%} este {T['este_oidas']/max(1,T['este_hay']):.0%}")
-for o in res[:12]: print("EJ", o["verdad"], "\n   N:", o["normal"], "\n   F:", o["frase"])
+print("RESULTADO", idioma, modelo, len(res), "clips; sin referencia", sin)
