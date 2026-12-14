@@ -67,12 +67,12 @@ for f in filas:
     W = oir("a.wav"); voz = sorted(db)[int(len(db) * .7)]; o = dict(verdad=r[campo], antes=txt(W))
     grabar("b.wav", array.array("h", [0] * 1600) + a); V = oir("b.wav")
     e, n = wer(txt(W), txt(V)); T["control"]["cambia"] += e; T["control"]["pal"] += n
-    for b in (10,):
+    for b in (6, 10):
         C = []
         for i, w in enumerate(W):
             if ESTE.fullmatch(nm(w["t"])):
                 T[b]["hay"] += 1
-                c = corte_palabra(db, w["d0"], W[i-1]["d1"] if i else None, W[i+1]["d0"] if i + 1 < len(W) else None, b)
+                c = corte_palabra(db, w["d0"], W[i-1]["d1"] if i else None, W[i+1]["d0"] if i + 1 < len(W) else None, 10.0, b)
                 if c and (not C or c[0] >= C[-1][1]): C.append(c)
         if not C: continue
         out = array.array("h"); p = 0
@@ -85,6 +85,6 @@ for f in filas:
     res.append(o)
 json.dump(res, open("res.json", "w"), ensure_ascii=False)
 c = T["control"]; print("RESULTADO", idioma, f"control: cambia {c['cambia']/c['pal']:.1%} de las palabras sin cortar nada")
-for b in (10,):
-    t = T[b]; print("RESULTADO", idioma, "este", dict(t), f"cortadas {t['cortes']/t['hay']:.0%}; quitadas {(t['antes']-t['quedan'])} de {t['cortes']} cortes; cambia {t['cambia']/t['pal']:.1%}; error {t['err_antes']/t['pal']:.1%} -> {t['err_despues']/t['pal']:.1%}")
+for b in (6, 10):
+    t = T[b]; print("RESULTADO", idioma, "este pausa", b, dict(t), f"cortadas {t['cortes']/t['hay']:.0%}; quitadas {(t['antes']-t['quedan'])} de {t['cortes']} cortes; cambia {t['cambia']/t['pal']:.1%}; error {t['err_antes']/t['pal']:.1%} -> {t['err_despues']/t['pal']:.1%}")
 for o in [o for o in res if "10" in o][:14]: print("EJ", o["antes"], "\n   N:", o["10"]["texto"], o["10"]["cortes"])
