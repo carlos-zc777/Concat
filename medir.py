@@ -38,19 +38,52 @@ def wer(a, b):
     return f[-1], len(a)
 
 
-import unicodedata, torch, torchaudio, soundfile
-B = torchaudio.pipelines.MMS_FA; modelo_fa = B.get_model(); tk = B.get_tokenizer(); al = B.get_aligner()
-res = []; malos = 0
+
+import array, math, wave, unicodedata
+from corte import corte
+nm = lambda t: re.sub(r"[^a-z']", "", unicodedata.normalize("NFD", t.lower()).encode("ascii", "ignore").decode())
+def leer(p): return array.array("h", wave.open(p).readframes(10**9))
+def grabar(p, a):
+    w = wave.open(p, "wb"); w.setparams((1, 2, 16000, 0, "NONE", "")); w.writeframes(a.tobytes()); w.close()
+def oir(p):
+    subprocess.run(["w/b/bin/whisper-cli", "-m", "m.bin", "-l", idioma, "-bs", "1", "-bo", "5", "-t", "4", "-np", "-nfa", "-dtw", modelo, "-ojf", "-of", "s", "--prompt", FRASE, p], check=True, capture_output=True)
+    j = json.loads(open("s.json", "rb").read().decode("utf-8", "replace")); W = []
+    for s in j["transcription"]:
+        for x in s["tokens"]:
+            t = x["text"]
+            if t.startswith("[_"): continue
+            if t.startswith(" ") or not W: W.append(dict(t="", d0=x["t_dtw"] / 100, d1=x["t_dtw"] / 100))
+            W[-1]["t"] += t
+            if nm(t): W[-1]["d1"] = x["t_dtw"] / 100
+    return [w for w in W if nm(w["t"])]
+def txt(W): return " ".join(w["t"].strip() for w in W)
+def mu(W): return sum(bool(MUL.fullmatch(nm(w["t"]))) for w in W)
+T = collections.defaultdict(collections.Counter); res = []
 for f in filas:
     r = f["row"]; open("a", "wb").write(pedir(r["audio"][0]["src"]))
     subprocess.run("ffmpeg -v error -y -i a -ar 16000 -ac 1 a.wav", shell=True, check=True)
-    w = torch.from_numpy(soundfile.read("a.wav", dtype="float32")[0])[None]
-    t = unicodedata.normalize("NFD", r[campo].lower()).encode("ascii", "ignore").decode()
-    pal = [p for p in (re.sub(r"[^a-z']", "", x) for x in t.replace("-", " ").split()) if p.strip("'")]
-    try:
-        with torch.inference_mode(): em, _ = modelo_fa(w)
-        sp = al(em[0], tk(pal)); k = w.size(1) / em.size(1) / 16000
-        res.append([(p, round(s[0].start * k, 3), round(s[-1].end * k, 3), round(sum(x.score * (x.end - x.start) for x in s) / sum(x.end - x.start for x in s), 2)) for p, s in zip(pal, sp)])
-    except Exception as e: malos += 1; res.append(None); print("INFO", e)
-json.dump(res, open("res.json", "w"))
-print("RESULTADO", idioma, len(res), "alineados; fallidos", malos)
+    a = leer("a.wav"); db = [10 * math.log10(sum(x * x for x in a[k:k+160]) / 160 / 32768**2 + 1e-10) for k in range(0, len(a) - 159, 160)]
+    W = oir("a.wav"); voz = sorted(db)[int(len(db) * .7)]; o = dict(verdad=r[campo], antes=txt(W))
+    grabar("b.wav", array.array("h", [0] * 1600) + a); V = oir("b.wav")
+    e, n = wer(txt(W), txt(V)); T["control"]["cambia"] += e; T["control"]["pal"] += n
+    for b in (8, 10):
+        C = []
+        for i, w in enumerate(W):
+            if MUL.fullmatch(nm(w["t"])):
+                T[b]["hay"] += 1
+                c = corte(db, w["d0"], W[i-1]["d1"] if i else None, W[i+1]["d0"] if i + 1 < len(W) else None, b, voz)
+                if c and (not C or c[0] >= C[-1][1]): C.append(c)
+        if not C: continue
+        out = array.array("h"); p = 0
+        for x, y in C: out += a[p:int(x * 16000)]; p = int(y * 16000)
+        out += a[p:]; grabar("c.wav", out); V = oir("c.wav"); t = T[b]
+        t["cortes"] += len(C); t["antes"] += mu(W); t["quedan"] += mu(V)
+        e, n = wer(txt(W), txt(V)); t["cambia"] += e; t["pal"] += n
+        e, n = wer(r[campo], txt(W)); t["err_antes"] += e; e, _ = wer(r[campo], txt(V)); t["err_despues"] += e
+        o[str(b)] = dict(cortes=C, texto=txt(V))
+    res.append(o)
+json.dump(res, open("res.json", "w"), ensure_ascii=False)
+c = T["control"]; print("RESULTADO", idioma, f"control: cambia {c['cambia']/c['pal']:.1%} de las palabras sin cortar nada")
+for b in (8, 10):
+    t = T[b]; print("RESULTADO", idioma, b, dict(t), f"cortadas {t['cortes']/t['hay']:.0%}; quitadas {(t['antes']-t['quedan'])} de {t['cortes']} cortes; cambia {t['cambia']/t['pal']:.1%}; error {t['err_antes']/t['pal']:.1%} -> {t['err_despues']/t['pal']:.1%}")
+for o in [o for o in res if "10" in o][:14]: print("EJ", o["antes"], "\n   N:", o["10"]["texto"], o["10"]["cortes"])
