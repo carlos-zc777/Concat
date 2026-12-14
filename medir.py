@@ -19,7 +19,7 @@ def buscar(ds, cfg, split, q, n):
     return out
 if idioma == "es":
     ds = ("ciempiess/tele_con_ciencia", "tele_con_ciencia", "train"); campo = "normalized_text"
-    filas = buscar(*ds, "eh", 65) + buscar(*ds, "mmm", 6) + buscar(*ds, "este", 50)
+    filas = buscar(*ds, "este", 90)
     MUL = re.compile(r"\b(e+h+m*|e+m+h*|m{2,}h*|h+m{2,}|a+m+h*|a+h+m*|u+m+|u+h+)\b")
     FRASE = "Eh, bueno, este... mmm, pues, eh, yo creo que, este, ehm, sí."
 else:
@@ -40,7 +40,8 @@ def wer(a, b):
 
 
 import array, math, wave, unicodedata
-from corte import corte
+from corte import corte, corte_palabra
+ESTE = re.compile("este")
 nm = lambda t: re.sub(r"[^a-z']", "", unicodedata.normalize("NFD", t.lower()).encode("ascii", "ignore").decode())
 def leer(p): return array.array("h", wave.open(p).readframes(10**9))
 def grabar(p, a):
@@ -57,7 +58,7 @@ def oir(p):
             if nm(t): W[-1]["d1"] = x["t_dtw"] / 100
     return [w for w in W if nm(w["t"])]
 def txt(W): return " ".join(w["t"].strip() for w in W)
-def mu(W): return sum(bool(MUL.fullmatch(nm(w["t"]))) for w in W)
+def mu(W): return sum(bool(ESTE.fullmatch(nm(w["t"]))) for w in W)
 T = collections.defaultdict(collections.Counter); res = []
 for f in filas:
     r = f["row"]; open("a", "wb").write(pedir(r["audio"][0]["src"]))
@@ -66,12 +67,12 @@ for f in filas:
     W = oir("a.wav"); voz = sorted(db)[int(len(db) * .7)]; o = dict(verdad=r[campo], antes=txt(W))
     grabar("b.wav", array.array("h", [0] * 1600) + a); V = oir("b.wav")
     e, n = wer(txt(W), txt(V)); T["control"]["cambia"] += e; T["control"]["pal"] += n
-    for b in (8, 10):
+    for b in (10,):
         C = []
         for i, w in enumerate(W):
-            if MUL.fullmatch(nm(w["t"])):
+            if ESTE.fullmatch(nm(w["t"])):
                 T[b]["hay"] += 1
-                c = corte(db, w["d0"], W[i-1]["d1"] if i else None, W[i+1]["d0"] if i + 1 < len(W) else None, b, voz)
+                c = corte_palabra(db, w["d0"], W[i-1]["d1"] if i else None, W[i+1]["d0"] if i + 1 < len(W) else None, b)
                 if c and (not C or c[0] >= C[-1][1]): C.append(c)
         if not C: continue
         out = array.array("h"); p = 0
@@ -84,6 +85,6 @@ for f in filas:
     res.append(o)
 json.dump(res, open("res.json", "w"), ensure_ascii=False)
 c = T["control"]; print("RESULTADO", idioma, f"control: cambia {c['cambia']/c['pal']:.1%} de las palabras sin cortar nada")
-for b in (8, 10):
-    t = T[b]; print("RESULTADO", idioma, b, dict(t), f"cortadas {t['cortes']/t['hay']:.0%}; quitadas {(t['antes']-t['quedan'])} de {t['cortes']} cortes; cambia {t['cambia']/t['pal']:.1%}; error {t['err_antes']/t['pal']:.1%} -> {t['err_despues']/t['pal']:.1%}")
+for b in (10,):
+    t = T[b]; print("RESULTADO", idioma, "este", dict(t), f"cortadas {t['cortes']/t['hay']:.0%}; quitadas {(t['antes']-t['quedan'])} de {t['cortes']} cortes; cambia {t['cambia']/t['pal']:.1%}; error {t['err_antes']/t['pal']:.1%} -> {t['err_despues']/t['pal']:.1%}")
 for o in [o for o in res if "10" in o][:14]: print("EJ", o["antes"], "\n   N:", o["10"]["texto"], o["10"]["cortes"])
