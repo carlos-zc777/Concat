@@ -14,11 +14,10 @@ jobs:
         idioma: [es, en]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
       - run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg cmake > /dev/null
-      - run: |
-          git clone -q --depth 1 -b v1.8.3 https://github.com/ggml-org/whisper.cpp w
-          cmake -S w -B w/b -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build w/b -j4 --target whisper-cli > /dev/null
-          curl -sSLf -o m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${{ matrix.modelo }}.bin
+      - run: pip install -q torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu && pip install -q soundfile numpy
       - run: python3 medir.py ${{ matrix.idioma }} ${{ matrix.modelo }}
       - uses: actions/upload-artifact@v4
         if: always()

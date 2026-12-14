@@ -37,36 +37,20 @@ def wer(a, b):
         for j, y in enumerate(b, 1): p, f[j] = f[j], min(f[j] + 1, f[j-1] + 1, p + (x != y))
     return f[-1], len(a)
 
-import array, io, math, zipfile, difflib
-def energia(w):
-    import wave
-    a = array.array("h", wave.open(w).readframes(10**9))
-    return [round(10 * math.log10(sum(x * x for x in a[k:k+160]) / 160 / 32768**2 + 1e-10), 1) for k in range(0, len(a) - 159, 160)]
-def intervalos(tg):
-    t = tg.split('name = "phones"')[0]
-    return [(float(a), float(b), w.lower()) for a, b, w in re.findall(r'xmin = ([\d.]+)\s*\n\s*xmax = ([\d.]+)\s*\n\s*text = "([^"]*)"', t) if w.strip()]
-norm = lambda t: re.sub(r"[^a-z' ]", "", t.lower().replace("-", " ")).split()
-ref = {}
-if idioma == "en":
-    z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen("https://huggingface.co/datasets/amaai-lab/DisfluencySpeech/resolve/main/MFA.zip", timeout=600).read()))
-    tgs = [n for n in z.namelist() if n.lower().endswith(".textgrid")]
-    print("INFO", len(z.namelist()), len(tgs), z.namelist()[:3])
-    if tgs: print("INFO", z.read(tgs[0]).decode("utf-8", "replace")[:500])
-    for n in tgs:
-        iv = intervalos(z.read(n).decode("utf-8", "replace")); ref["".join(norm(" ".join(w for _, _, w in iv)))] = iv
-claves = list(ref); res = []; sin = 0
+
+import unicodedata, torch, torchaudio, soundfile
+B = torchaudio.pipelines.MMS_FA; modelo_fa = B.get_model(); tk = B.get_tokenizer(); al = B.get_aligner()
+res = []; malos = 0
 for f in filas:
     r = f["row"]; open("a", "wb").write(pedir(r["audio"][0]["src"]))
     subprocess.run("ffmpeg -v error -y -i a -ar 16000 -ac 1 a.wav", shell=True, check=True)
-    subprocess.run(["w/b/bin/whisper-cli", "-m", "m.bin", "-l", idioma, "-bs", "1", "-bo", "5", "-t", "4", "-np", "-nfa", "-dtw", modelo, "-ojf", "-of", "s", "--prompt", FRASE, "a.wav"], check=True, capture_output=True)
-    j = json.loads(open("s.json", "rb").read().decode("utf-8", "replace"))
-    tok = [(x["text"], x["offsets"]["from"], x["offsets"]["to"], x["t_dtw"], round(x["p"], 2)) for s in j["transcription"] for x in s["tokens"] if not x["text"].startswith("[_")]
-    iv = None
-    if ref:
-        c = "".join(norm(r[campo])); iv = ref.get(c)
-        if iv is None:
-            m = difflib.get_close_matches(c, claves, 1, 0.9); iv = ref[m[0]] if m else None
-        sin += iv is None
-    res.append(dict(verdad=r[campo], tok=tok, ref=iv, db=energia("a.wav")))
-json.dump(res, open("res.json", "w"), ensure_ascii=False)
-print("RESULTADO", idioma, modelo, len(res), "clips; sin referencia", sin)
+    w = torch.from_numpy(soundfile.read("a.wav", dtype="float32")[0])[None]
+    t = unicodedata.normalize("NFD", r[campo].lower()).encode("ascii", "ignore").decode()
+    pal = [p for p in (re.sub(r"[^a-z']", "", x) for x in t.replace("-", " ").split()) if p.strip("'")]
+    try:
+        with torch.inference_mode(): em, _ = modelo_fa(w)
+        sp = al(em[0], tk(pal)); k = w.size(1) / em.size(1) / 16000
+        res.append([(p, round(s[0].start * k, 3), round(s[-1].end * k, 3), round(sum(x.score * (x.end - x.start) for x in s) / sum(x.end - x.start for x in s), 2)) for p, s in zip(pal, sp)])
+    except Exception as e: malos += 1; res.append(None); print("INFO", e)
+json.dump(res, open("res.json", "w"))
+print("RESULTADO", idioma, len(res), "alineados; fallidos", malos)
