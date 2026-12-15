@@ -267,7 +267,10 @@ for agent in "${wanted[@]}"; do
   [ -z "$(spot "$agent")" ] && { adb shell input swipe 540 900 540 1900 400; sleep 1; }
   at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
   shot 25 "agente-${agent%% *}"; echo "opened $agent:"; says | head -25
-  [ "$agent" = OpenCode ] && { tap 'Revísalo'; sleep 2; tap 'Ponle subtítulos'; shot 3 peticiones; says | head -30; }
+  [ "$agent" = OpenCode ] && { tap 'Revísalo'; sleep 2; tap 'Ponle subtítulos'; shot 3 peticiones; says | head -30
+    # Its free model needs no account: the whole way, from a request to the video.
+    tap ⏎; for n in 1 2 3 4; do shot 60 "pedido-$n"; done; says | tail -40
+    adb logcat -d | grep -E "agent:|agent.call" | tail -15; tap 'Ver video'; shot 4 pedido-video; tap IA; sleep 3; }
   [ "$agent" = "Gemini CLI" ] && { adb shell input keyevent KEYCODE_ESCAPE; sleep 1; }
   tap Cerrar; sleep 2
 done
