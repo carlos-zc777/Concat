@@ -140,6 +140,18 @@ call(3, "project_open", {"path": project})
 call(4, "title_add", {"path": project, "start": 0.0, "duration": 6.0, "above": True, "style": {"content": "Hola desde Claude", "fontSize": 0.08, "color": "#ffd400"}})
 PY
 shot 5 agente-editor
+# Corte behind another app, long enough for Android to freeze one that is
+# not kept awake: the agent still gets its answer.
+adb shell input keyevent KEYCODE_HOME; sleep 20
+KEY="$key" python3 - <<'PY'
+import json, os, urllib.request
+request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/list"}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["KEY"]})
+try:
+    with urllib.request.urlopen(request, timeout=20) as reply:
+        print("agent in background:", reply.status, len(json.load(reply)["result"]["tools"]), "tools")
+except Exception as error:
+    print("agent in background: failed:", error)
+PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"

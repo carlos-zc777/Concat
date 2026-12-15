@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Its key is made here, once, and stays until asked for a new one, so an
  * agent set up with it keeps working.
  */
-class AgentDoor(context: Context, private val engine: EngineBridge) {
+class AgentDoor(private val context: Context, private val engine: EngineBridge) {
     data class State(
         val on: Boolean = false,
         val port: Int = 0,
@@ -42,6 +42,7 @@ class AgentDoor(context: Context, private val engine: EngineBridge) {
         prefs.edit().putBoolean(KEY_ON, on).apply()
         if (!on) {
             runCatching { engine.agentStop() }
+            AgentService.stop(context)
             _state.value = State()
             return
         }
@@ -50,7 +51,11 @@ class AgentDoor(context: Context, private val engine: EngineBridge) {
             // Another app has the port: any free one, said on screen.
             .recoverCatching { engine.agentStart(0, token) }
         _state.value = opened.fold(
-            onSuccess = { State(on = true, port = it, token = token) },
+            onSuccess = {
+                // Awake while open: a frozen app answers no agent.
+                AgentService.start(context)
+                State(on = true, port = it, token = token)
+            },
             onFailure = {
                 Log.w(TAG, "could not open the door for agents", it)
                 State(error = it.message ?: it.toString())
