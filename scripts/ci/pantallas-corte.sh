@@ -237,15 +237,16 @@ for agent in "${wanted[@]}"; do
 done
 shot 1 agentes-instalados; says | tr '\n' ' '; echo
 adb shell input swipe 540 1900 540 900 400; sleep 1; tap Terminal; sleep 12; shot 1 terminal
+tap teclado; sleep 3; enter 'echo%shola'; shot 2 terminal-teclado; says | head -8
 enter 'for%sa%sin%sclaude%scodex%sgemini%sopencode%sgrok;%sdo%secho%s$a%s$(timeout%s60%s$a%s--version%s2>&1|head%s-1);%sdone'; sleep 60; shot 1 terminal-versiones; says | tail -12
 enter 'clear;OPENCODE_CONFIG=/root/.corte/opencode.json%sopencode%smcp%slist'; sleep 25; shot 1 terminal-opencode; says | tail -12
 if [ "$api" -ge 33 ]; then
   enter 'clear;codex%smcp%slist'; sleep 8; enter 'gemini%smcp%slist'; sleep 25; enter 'grok%smcp%sdoctor%scorte'; sleep 25; shot 1 terminal-otros; says | tail -30
 fi
-adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
+tap Cerrar; sleep 2
 for agent in "${wanted[@]}"; do
   [ -n "$(spot 'Ver video')" ] && { tap Cerrar; sleep 2; }
-  [ -z "$(spot "$agent")" ] && { tap IA; sleep 3; }
+  [ -z "$(spot "$agent")" ] && { adb shell input swipe 540 900 540 1900 400; sleep 1; }
   at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
   shot 25 "agente-${agent%% *}"; echo "opened $agent:"; says | head -25
   tap Cerrar; sleep 2
