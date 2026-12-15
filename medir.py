@@ -40,7 +40,8 @@ def wer(a, b):
 
 
 
-import os, numpy as np, soundfile, unicodedata
+import os, math, numpy as np, soundfile, unicodedata
+from islas import islas
 nm = lambda t: re.sub(r"[^a-z']", "", unicodedata.normalize("NFD", t.lower()).encode("ascii", "ignore").decode())
 def oir(p, prompt=FRASE):
     subprocess.run(["w/b/bin/whisper-cli", "-m", "m.bin", "-l", idioma, "-bs", "1", "-bo", "5", "-t", "4", "-np", "-nfa", "-dtw", modelo, "-ojf", "-of", "s", "--prompt", prompt, p], check=True, capture_output=True)
