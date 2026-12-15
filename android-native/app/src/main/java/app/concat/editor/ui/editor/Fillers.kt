@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
 import app.concat.editor.api.Clip
+import app.concat.editor.api.Commands
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.objects
@@ -116,6 +118,52 @@ fun soundCuts(stretches: List<Pair<Double, Double>>, clip: Clip, fps: Double): L
     // Never the whole clip: there would be nothing left to keep its id.
     return out.filter { it.length < clip.duration - 2.0 / fps }
 }
+
+/**
+ * The clips of one lane that have sound, heard one after another as one
+ * sound (`fillers.find` `then`): a video already cut into pieces is heard
+ * whole. Times in that sound are placed back on the timeline here.
+ */
+class Lane(val clips: List<Clip>) {
+    /** Where each clip starts in the lane's sound, and where the last ends. */
+    private val offsets: List<Double> = clips.runningFold(0.0) { at, clip -> at + clip.duration * clip.speed }
+
+    /** [seconds] into the lane's sound, on the timeline. */
+    fun timeline(seconds: Double): Double {
+        if (clips.isEmpty()) return 0.0
+        val index = offsets.indexOfLast { it <= seconds }.coerceIn(0, clips.lastIndex)
+        val clip = clips[index]
+        return (clip.start + (seconds - offsets[index]) / clip.speed.coerceAtLeast(1e-6)).coerceIn(clip.start, clip.end)
+    }
+
+    /** [stretches] of the lane's sound as cuts on each clip they fall in; a clip covered whole is one cut its own length. */
+    fun cuts(stretches: List<Pair<Double, Double>>, fps: Double): List<Pair<Clip, List<Pause>>> = clips.mapIndexedNotNull { index, clip ->
+        if (clip.speed <= 0.0) return@mapIndexedNotNull null
+        val from = offsets[index]
+        val window = offsets[index + 1] - from
+        val local = stretches.mapNotNull { (start, end) ->
+            val a = maxOf(start, from) - from
+            val b = minOf(end, from + window) - from
+            if (b > a) a to b else null
+        }
+        val edge = clip.speed / fps
+        val whole = local.any { (a, b) -> a <= edge && b >= window - edge }
+        val pauses = if (whole) listOf(Pause(clip.start, clip.end)) else soundCuts(local, clip, fps)
+        if (pauses.isEmpty()) null else clip to pauses
+    }
+
+    /** [cuts] made, the last clip first so the earlier ones' times hold, the lane closed up: one undo step. */
+    fun command(cuts: List<Pair<Clip, List<Pause>>>): JSONObject = Commands.batch(
+        cuts.sortedByDescending { it.first.start }.flatMap { (clip, pauses) ->
+            if (pauses.size == 1 && pauses[0].start <= clip.start + 1e-6 && pauses[0].end >= clip.end - 1e-6) listOf(Commands.removeClips(listOf(clip.id)))
+            else pauseCommands(clip, pauses)
+        },
+    )
+}
+
+/** The clips with sound on [clip]'s lane, in order: what the panels hear as one. */
+fun laneOf(clip: Clip?, clips: List<Clip>): Lane =
+    Lane(if (clip == null) emptyList() else clips.filter { it.trackId == clip.trackId && it.kind.hasSound }.sortedBy { it.start })
 
 enum class FillersStep { Setup, Listening, Review }
 
@@ -213,22 +261,23 @@ class FillersViewModel(application: Application, private val path: String) : And
     fun chooseLanguage(code: String) = _ui.update { it.copy(language = code) }
     fun chooseModel(id: String) = _ui.update { it.copy(model = id) }
 
-    /** Back to the start when [clip] is not the one that was heard, or not as it was. */
-    fun show(clip: Clip) {
+    /** Back to the start when [lane] is not what was heard, or not as it was. */
+    fun show(lane: Lane) {
         val now = _ui.value
-        if (now.step == FillersStep.Review && now.heard != soundOf(clip)) reset()
+        if (now.step == FillersStep.Review && now.heard != lane.clips.map(::soundOf)) reset()
     }
 
     fun reset() = _ui.update { FillersUi(language = it.language, model = it.model) }
 
-    fun listen(clip: Clip) {
+    fun listen(lane: Lane) {
         val model = _ui.value.model ?: return
+        val first = lane.clips.firstOrNull() ?: return
         val language = _ui.value.language
-        _ui.update { it.copy(step = FillersStep.Listening, heard = soundOf(clip), fraction = 0f, error = null) }
+        _ui.update { it.copy(step = FillersStep.Listening, heard = lane.clips.map(::soundOf), fraction = 0f, error = null) }
         tracker.expect()
         viewModelScope.launch {
             try {
-                tracker.start(api.fillersFind(path, clip.id, model, language))
+                tracker.start(api.fillersFind(path, first.id, model, language, lane.clips.drop(1).map { it.id }))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -277,38 +326,39 @@ class FillersViewModel(application: Application, private val path: String) : And
         ui.copy(gone = if (anchor in ui.gone) ui.gone + range else ui.gone - range.toSet(), anchor = index)
     }
 
-    fun cut(editor: EditorViewModel, clip: Clip, cuts: List<Pause>, @StringRes label: Int = R.string.phoneFillers_title) {
+    fun cut(editor: EditorViewModel, lane: Lane, cuts: List<Pair<Clip, List<Pause>>>, @StringRes label: Int = R.string.phoneFillers_title) {
         if (cuts.isEmpty()) return
-        editor.edit(t(label)) { api.apply(path, cutPauses(clip, cuts)) }
+        editor.edit(t(label)) { api.apply(path, lane.command(cuts)) }
         reset()
     }
 }
 
 /** The filler words of the selected clip: heard when asked, then looked over one by one and cut. */
 @Composable
-fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit) =
-    HearPanel(model, editor, clip, fps, onClose, byText = false)
+fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit) =
+    HearPanel(model, editor, clip, clips, fps, onClose, byText = false)
 
 /** Everything said in the selected clip, written out: words tapped away are cut from the video. Heard as [FillersPanel] hears. */
 @Composable
-fun TextPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit) =
-    HearPanel(model, editor, clip, fps, onClose, byText = true)
+fun WordsPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit) =
+    HearPanel(model, editor, clip, clips, fps, onClose, byText = true)
 
 @Composable
-private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit, byText: Boolean) {
+private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit, byText: Boolean) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val store = editor.models
     val models by store.state.collectAsStateWithLifecycle()
     val sounding = clip?.takeIf { it.kind.hasSound }
     val offered = FILLER_MODELS.mapNotNull { id -> models.info.transcribers.firstOrNull { it.id == id } }
     LaunchedEffect(Unit) { store.refresh() }
-    LaunchedEffect(sounding?.let(::soundOf)) { sounding?.let(model::show) }
+    val lane = remember(sounding, clips) { laneOf(sounding, clips) }
+    LaunchedEffect(lane.clips.map(::soundOf)) { if (sounding != null) model.show(lane) }
     LaunchedEffect(offered) {
         if (offered.none { it.id == ui.model && it.downloaded }) offered.firstOrNull { it.downloaded }?.let { model.chooseModel(it.id) }
     }
     val going = ui.fillers.filterIndexed { index, _ -> index !in ui.stay }
     val review = sounding != null && ui.step == FillersStep.Review && (if (byText) ui.words else ui.fillers).isNotEmpty()
-    val stretches = if (byText && sounding != null) soundCuts(goneStretches(ui.words, ui.gone), sounding, fps) else emptyList()
+    val stretches = if (byText) lane.cuts(goneStretches(ui.words, ui.gone), fps) else emptyList()
     ToolPanel(
         stringResource(if (byText) R.string.phoneText_title else R.string.phoneFillers_title),
         onClose = onClose,
@@ -318,7 +368,7 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                 AccentButton(
                     stringResource(R.string.phonePauses_cut, ui.gone.size),
                     onClick = {
-                        model.cut(editor, sounding, stretches, R.string.phoneText_title)
+                        model.cut(editor, lane, stretches, R.string.phoneText_title)
                         onClose()
                     },
                     modifier = Modifier.padding(end = Spacing.sm),
@@ -329,7 +379,7 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                 AccentButton(
                     stringResource(R.string.phonePauses_cut, going.size),
                     onClick = {
-                        model.cut(editor, sounding, fillerCuts(going, sounding, fps))
+                        model.cut(editor, lane, lane.cuts(going.map { it.start to it.end }, fps))
                         onClose()
                     },
                     modifier = Modifier.padding(end = Spacing.sm),
@@ -364,7 +414,7 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                         }
                         AccentButton(
                             stringResource(if (byText) R.string.phoneText_find else R.string.phoneFillers_find),
-                            onClick = { model.listen(sounding) },
+                            onClick = { model.listen(lane) },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = offered.any { it.id == ui.model && it.downloaded },
                         )
@@ -375,11 +425,11 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                     item {
                         PanelLabel(
                             if (ui.gone.isEmpty()) stringResource(R.string.phoneText_hint)
-                            else stringResource(R.string.phoneText_summary, ui.gone.size, "%.1f".format(stretches.sumOf { it.length })),
+                            else stringResource(R.string.phoneText_summary, ui.gone.size, "%.1f".format(stretches.sumOf { (_, pauses) -> pauses.sumOf { it.length } })),
                         )
                     }
                     items(paragraphs(ui.words), key = { it.first }) { range ->
-                        WordParagraph(ui.words, range, ui.gone, sounding, model::toggleWord, model::markTo) { editor.scrubTo(it) }
+                        WordParagraph(ui.words, range, ui.gone, lane, model::toggleWord, model::markTo) { editor.scrubTo(it) }
                     }
                 }
                 (if (byText) ui.words else ui.fillers).isEmpty() -> item {
@@ -406,10 +456,10 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                     itemsIndexed(ui.fillers) { index, filler ->
                         FillerRow(
                             filler,
-                            at = sounding.start + filler.start / sounding.speed,
+                            at = lane.timeline(filler.start),
                             stays = index in ui.stay,
                             onStay = { model.setStay(index, it) },
-                        ) { editor.scrubTo((sounding.start + filler.start / sounding.speed - 1.0).coerceAtLeast(sounding.start)) }
+                        ) { editor.scrubTo((lane.timeline(filler.start) - 1.0).coerceAtLeast(0.0)) }
                     }
                 }
             }
@@ -467,12 +517,12 @@ private fun WordParagraph(
     words: List<SaidWord>,
     range: IntRange,
     gone: Set<Int>,
-    clip: Clip,
+    lane: Lane,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
     onGo: (Double) -> Unit,
 ) {
-    val at = clip.start + words[range.first].start / clip.speed
+    val at = lane.timeline(words[range.first].start)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(ConcatColors.raised).padding(Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(4.dp),

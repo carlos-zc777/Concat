@@ -634,12 +634,13 @@ impl Api {
                 Ok(Reply::Started(self.reverse(&path, &clip_id)?))
             }
             Request::FillersFind {
+                then,
                 path,
                 clip_id,
                 model,
                 language,
             } => Ok(Reply::Started(
-                self.find_fillers(&path, &clip_id, model, language)?,
+                self.find_fillers(&path, &clip_id, &then, model, language)?,
             )),
             Request::SoundAround { path, clip_id, at } => {
                 Ok(Reply::Sound(self.sound_around(&path, &clip_id, at)?))
@@ -1308,12 +1309,28 @@ impl Api {
         &mut self,
         path: &str,
         clip_id: &str,
+        then: &[String],
         model: String,
         language: String,
     ) -> Result<Started, ApiError> {
-        let (request, project_path) = {
+        let (request, pieces, project_path) = {
             let session = self.session(path)?;
-            let clip = facts(&session.document(), clip_id)?;
+            let document = session.document();
+            let mut pieces = Vec::with_capacity(then.len());
+            for id in then {
+                let clip = facts(&document, id)?;
+                let media = clip
+                    .media
+                    .as_ref()
+                    .ok_or_else(|| ApiError::invalid(format!("clip {id} has no file to hear")))?;
+                pieces.push(concat_speech::transcribe::Piece {
+                    path: media.path.clone(),
+                    audio_stream: clip.stream,
+                    source_start: clip.source_start,
+                    window: clip.duration * clip.speed,
+                });
+            }
+            let clip = facts(&document, clip_id)?;
             let media = clip
                 .media
                 .as_ref()
@@ -1326,7 +1343,7 @@ impl Api {
                 language: Some(language),
                 model_id: model,
             };
-            (request, session.path().to_owned())
+            (request, pieces, session.path().to_owned())
         };
         let started = Started {
             job: self.jobs.mint(),
@@ -1353,7 +1370,7 @@ impl Api {
                     fraction,
                 });
             };
-            let found = transcriber.fillers(&dirs, &request, said);
+            let found = transcriber.fillers(&dirs, &request, &pieces, said);
             match found {
                 Ok((fillers, words)) => Event::FillersDone {
                     job,

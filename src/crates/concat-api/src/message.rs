@@ -513,6 +513,11 @@ pub enum Request {
         model: String,
         /// The language spoken: "es" or "en".
         language: String,
+        /// Clips heard after it, in order, as one sound with it: a lane
+        /// already cut into pieces is heard whole. Every time in the answer
+        /// then runs on through them, each clip its sound's length.
+        #[serde(default)]
+        then: Vec<String>,
     },
     /// The one sound at or just before a moment of a clip - a filler the
     /// search let through, pointed at with the playhead - and where to cut

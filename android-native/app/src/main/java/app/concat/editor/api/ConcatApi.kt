@@ -297,9 +297,11 @@ class ConcatApi(val engine: EngineBridge) {
         (request(method("pauses.find").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
 
     /** Starts hearing [clipId] for filler words; the job's name. `fillers.done` then lists them. */
-    suspend fun fillersFind(path: String, clipId: String, model: String, language: String): String =
-        (request(method("fillers.find").put("path", path).put("clipId", clipId).put("model", model).put("language", language)) as JSONObject)
-            .getString("job")
+    suspend fun fillersFind(path: String, clipId: String, model: String, language: String, then: List<String> = emptyList()): String =
+        (request(
+            method("fillers.find").put("path", path).put("clipId", clipId).put("model", model).put("language", language)
+                .put("then", JSONArray().apply { then.forEach { put(it) } }),
+        ) as JSONObject).getString("job")
 
     /** The one sound at or just before [at] seconds into [clipId]'s own sound, and where to cut it; none where nothing is said there. */
     suspend fun soundAround(path: String, clipId: String, at: Double): SoundAt? {

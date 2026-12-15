@@ -90,7 +90,7 @@ if [ "$n" -gt 0 ]; then
   tap "Escribir lo que se dice"; shot 3 texto-2
   for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
   shot 1 texto-3; words
-  tap "[Ll]ibro[,.]?"; hold "[Cc]uando[,.]?"; shot 2 texto-4
+  tap "[Ll]ibro[,.]?"; hold "¿?[Cc]u[aá]ndo"; shot 2 texto-4
   tap "Quitar [0-9]+"; shot 6 texto-5; words
   # One sound pointed at with the playhead, at the very start.
   tap "Quitar aquí"; shot 6 quitar-aqui; words

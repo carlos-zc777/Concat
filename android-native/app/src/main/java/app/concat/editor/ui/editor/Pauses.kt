@@ -101,7 +101,10 @@ fun pausesOf(speech: List<Pair<Double, Double>>, clip: Clip, fps: Double, longer
  * last goes first, so the others' times still hold and the clip that is left
  * at the front keeps its id.
  */
-fun cutPauses(clip: Clip, pauses: List<Pause>): JSONObject {
+fun cutPauses(clip: Clip, pauses: List<Pause>): JSONObject = Commands.batch(pauseCommands(clip, pauses))
+
+/** [cutPauses]'s commands, to run among others'. */
+fun pauseCommands(clip: Clip, pauses: List<Pause>): List<JSONObject> {
     val commands = ArrayList<JSONObject>()
     for (pause in pauses.sortedByDescending { it.start }) {
         if (pause.start <= clip.start + 1e-6) {
@@ -111,7 +114,7 @@ fun cutPauses(clip: Clip, pauses: List<Pause>): JSONObject {
         if (pause.end < clip.end - 1e-6) commands += Commands.splitClips(listOf(clip.id), pause.end)
         commands += Commands.trimClip(clip.id, "end", -pause.length, ripple = true)
     }
-    return Commands.batch(commands)
+    return commands
 }
 
 enum class PausesStep { Idle, Listening, Review }

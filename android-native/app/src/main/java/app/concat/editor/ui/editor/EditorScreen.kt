@@ -402,8 +402,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Stickers -> StickersPanel(ui.stickers, { card -> model.addSticker(card, stickerName(application, card)) }, close)
                                 Panel.Captions -> CaptionsSheet(captions, model, preferClip = selected?.id, onDismiss = close)
                                 Panel.Pauses -> PausesPanel(pauses, model, selected, view?.fps ?: 30.0, close)
-                                Panel.Fillers -> FillersPanel(fillers, model, selected, view?.fps ?: 30.0, close)
-                                Panel.Words -> TextPanel(fillers, model, selected, view?.fps ?: 30.0, close)
+                                Panel.Fillers -> FillersPanel(fillers, model, selected, view?.clips.orEmpty(), view?.fps ?: 30.0, close)
+                                Panel.Words -> WordsPanel(fillers, model, selected, view?.clips.orEmpty(), view?.fps ?: 30.0, close)
                                 Panel.Speech -> SpeechSheet(speech, model, onDismiss = close)
                                 Panel.Voiceover -> VoiceoverSheet(voiceover, model, onDismiss = close)
                                 null -> Unit

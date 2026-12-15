@@ -1459,6 +1459,7 @@ impl Transcriber {
         &self,
         dirs: &AppDirs,
         request: &TranscribeRequest,
+        then: &[Piece],
         mut progress: impl FnMut(JobStage),
     ) -> Result<(Vec<crate::fillers::Filler>, Vec<crate::fillers::Said>), Halt> {
         use crate::fillers;
@@ -1494,17 +1495,32 @@ impl Transcriber {
         }
         cpu_backend()?;
         progress(JobStage::Reading);
-        let samples = read_16k(
-            &request.path,
-            request.source_start,
-            Some(request.window),
-            request.audio_stream,
-        )?;
-        if samples.is_empty() {
-            return Err("the clip has no audio".into());
+        let first = Piece {
+            path: request.path.clone(),
+            audio_stream: request.audio_stream,
+            source_start: request.source_start,
+            window: request.window,
+        };
+        let mut samples = Vec::new();
+        for piece in std::iter::once(&first).chain(then) {
+            if piece.window.is_nan() || piece.window <= 0.0 {
+                continue;
+            }
+            let mut heard = read_16k(
+                &piece.path,
+                piece.source_start,
+                Some(piece.window),
+                piece.audio_stream,
+            )?;
+            // Each exactly its length, so the times run on as the caller counts.
+            heard.resize((piece.window * SAMPLE_RATE as f64).round() as usize, 0.0);
+            samples.extend(heard);
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Halt::Cancelled);
+            }
         }
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Halt::Cancelled);
+        if samples.iter().all(|&sample| sample == 0.0) {
+            return Err("the clip has no audio".into());
         }
         let threads = std::thread::available_parallelism()
             .map(|count| count.get().saturating_sub(2).clamp(1, 8))
@@ -1636,6 +1652,19 @@ impl Transcriber {
     pub fn is_busy(&self) -> bool {
         self.gate.is_busy()
     }
+}
+
+/// A stretch of a file's sound heard after another, as one sound with it.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    /// The file.
+    pub path: String,
+    /// Which of its sound streams; the first when `None`.
+    pub audio_stream: Option<u32>,
+    /// Seconds into the file where it starts.
+    pub source_start: f64,
+    /// How many seconds of it.
+    pub window: f64,
 }
 
 /// The one sound at or just before `at` seconds into `window` seconds of a
