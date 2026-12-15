@@ -27,6 +27,8 @@ if [ "$api" -lt 33 ]; then
   adb root > /dev/null; sleep 5; adb wait-for-device
   adb shell "setprop persist.sys.locale es-US; setprop sys.boot_completed 0; stop; sleep 3; start"
   for _ in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 5; done
+  # Not root any more: a file it pushes is one the app may not open.
+  adb unroot > /dev/null; sleep 5; adb wait-for-device
   sleep 15; adb shell settings put global hide_error_dialogs 1; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
 fi
 # A clip of somebody talking with pauses of 1, 1.5 and 2 seconds, in place of
