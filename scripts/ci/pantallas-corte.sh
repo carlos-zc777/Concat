@@ -216,7 +216,7 @@ if adb pull "$files/medir.mp4" /tmp/medir.mp4 > /dev/null; then
 fi
 tap Cerrar; sleep 1; tap Exportar; shot 4 exportar-revision; says | head -12; adb shell input keyevent KEYCODE_BACK; sleep 2
 tool Subtítulos; shot 3 subtitulos-srt
-for _ in 1 2 3; do [ -n "$(spot 'Guardar los subtítulos .*')" ] && break; adb shell input swipe 540 1900 540 1200 300; sleep 1; done
+for _ in 1 2 3 4 5 6 7 8; do [ -n "$(spot 'Guardar los subtítulos .*')" ] && break; adb shell input swipe 900 2000 900 1450 300; sleep 1; done; shot 1 subtitulos-boton
 tap 'Guardar los subtítulos .*'; sleep 4; tap '(GUARDAR|Guardar|SAVE|Save)'; shot 4 subtitulos-guardados
 adb shell "find /sdcard/Download /sdcard/Documents -name '*.srt' 2>/dev/null | head -1" | tr -d '\r' | while read -r srt; do echo "srt: $srt"; adb shell "head -8 '$srt'" < /dev/null; done
 tap Cerrar; sleep 1
@@ -276,7 +276,7 @@ adb shell run-as $package true 2>/dev/null; adb shell df -h /data | tail -1
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
 sleep 10
-for panel in Efectos Filtros; do tap "$panel"; shot 6 "panel-$panel"; adb shell input keyevent KEYCODE_BACK; sleep 2; done
+for panel in Efectos Filtros; do tool "$panel"; shot 6 "panel-$panel"; adb shell input keyevent KEYCODE_BACK; sleep 2; done
 adb shell am force-stop $package
 adb shell "rm -f $files/smoke-export.* /sdcard/Android/media/$package/smoke-export.*"
 adb shell am start -W -n $package/app.concat.editor.MainActivity

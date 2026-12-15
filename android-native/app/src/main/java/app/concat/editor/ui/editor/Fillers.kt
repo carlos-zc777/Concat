@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -539,6 +540,7 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
 /** Looking for something said: the words, how many times they are, and the next and the one before. */
 @Composable
 private fun SearchSaid(query: String, onQuery: (String) -> Unit, count: Int, at: Int, onStep: (Int) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(ConcatColors.launchField).padding(start = Spacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -550,7 +552,11 @@ private fun SearchSaid(query: String, onQuery: (String) -> Unit, count: Int, at:
             textStyle = ConcatType.label.copy(color = ConcatColors.fg),
             cursorBrush = SolidColor(ConcatColors.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { if (count > 0) onStep(1) }),
+            keyboardActions = KeyboardActions(onSearch = {
+                // Out of the way of what was found.
+                keyboard?.hide()
+                if (count > 0) onStep(1)
+            }),
             modifier = Modifier.weight(1f).padding(vertical = 10.dp),
             decorationBox = { field ->
                 Box {
