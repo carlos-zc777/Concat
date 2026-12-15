@@ -104,8 +104,9 @@ adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity; sleep 8
 adb shell input tap 960 2230; sleep 3
 for _ in 1 2 3 4; do [ -n "$(spot 'Dejar que un agente de IA edite')" ] && break; adb shell input swipe 540 1800 540 700 400; sleep 1; done
-at=$(spot 'Dejar que un agente de IA edite'); [ -n "$at" ] && adb shell input tap 940 "${at#* }"
-shot 3 agente-ajustes
+tap 'Dejar que un agente de IA edite'; sleep 3
+for _ in 1 2; do adb shell input swipe 540 1800 540 1100 400; done
+shot 2 agente-ajustes
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
 key=$(adb shell cat /sdcard/ui.xml | grep -oE 'text="[0-9a-f]{48}"' | head -1 | cut -d'"' -f2)
 echo "agent key seen: ${key:+yes}"

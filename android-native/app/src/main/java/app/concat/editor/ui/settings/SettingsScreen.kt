@@ -13,6 +13,8 @@ import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -252,12 +254,20 @@ private fun AgentCard(model: SettingsViewModel) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The whole row is the switch: a tap on the words turns it too.
+        Row(
+            Modifier.fillMaxWidth().toggleable(
+                value = door.on,
+                role = Role.Switch,
+                onValueChange = { copied = false; model.setAgents(it) },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.phoneAgent_allow), color = Palette.text, fontWeight = FontWeight.Medium)
                 Text(stringResource(R.string.phoneAgent_explain), color = Palette.muted, fontSize = 12.sp)
             }
-            Switch(checked = door.on, onCheckedChange = { copied = false; model.setAgents(it) })
+            Switch(checked = door.on, onCheckedChange = null)
         }
         door.error?.let { Text(stringResource(R.string.phoneAgent_failed, it), color = Palette.muted, fontSize = 12.sp) }
         if (door.on) {
