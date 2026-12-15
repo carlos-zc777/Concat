@@ -302,7 +302,7 @@ tap Cerrar; sleep 2; adb shell input swipe 540 1900 540 900 400; sleep 1
 began=$(date +%s); at=$(spot Animaciones); [ -n "$at" ] && adb shell input tap 930 "$((${at#* } + 60))"; shot 10 animaciones-instalando
 for _ in $(seq 1 150); do says | grep -q '^Cancelar$' || break; sleep 6; done
 echo "animations: $(($(date +%s) - began)) s: $(says | grep -E 'No se pudo' | head -5)"; shot 1 animaciones-instaladas; says | grep -A2 Animaciones
-for _ in 1 2 3; do [ -n "$(spot Terminal)" ] && break; adb shell input swipe 540 1900 540 900 400; sleep 1; done
+for _ in 1 2 3; do [ -n "$(spot Terminal)" ] && break; adb shell input swipe 540 1400 540 500 400; sleep 1; done
 tap Terminal; sleep 8; tap teclado; sleep 2; enter 'clear;corte-anima%sTitulo%sprueba;echo%sfin$?'
 for _ in $(seq 1 60); do says | grep -qE 'fin[0-9]' && break; sleep 5; done; shot 1 animaciones-hecha; says | tail -14
 enter 'clear;du%s-sh%s/root/animaciones'; sleep 8; says | tail -3; adb shell ls -l "$files/IA"

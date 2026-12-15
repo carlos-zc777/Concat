@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +88,9 @@ fun AgentsScreen(editing: Boolean, onBack: () -> Unit) {
         }
     }
     val session = shown
+    // The terminal's keyboard does not stay over the list.
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(session == null) { if (session == null) keyboard?.hide() }
     BackHandler { if (session != null && !editing) shown = null else onBack() }
     Column(
         Modifier.fillMaxSize().background(ConcatColors.page)
