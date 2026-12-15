@@ -70,8 +70,8 @@ data class Filler(
     val clean: Boolean,
 )
 
-/** The models that time their words well enough to cut by, the quickest good one first. */
-private val FILLER_MODELS = listOf("base", "small")
+/** The models that time their words well enough to cut by: the one that heard most fillers on a real phone first. */
+private val FILLER_MODELS = listOf("small", "base")
 
 /** The languages whose fillers the engine knows. */
 private val FILLER_LANGUAGES = listOf("es" to R.string.speech_spanish, "en" to R.string.phoneCaptions_english)
