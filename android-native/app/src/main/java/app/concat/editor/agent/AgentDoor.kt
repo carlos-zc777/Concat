@@ -4,6 +4,7 @@ package app.concat.editor.agent
 
 import android.content.Context
 import android.util.Log
+import app.concat.editor.concat
 import app.concat.editor.engine.EngineBridge
 import java.security.SecureRandom
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +43,8 @@ class AgentDoor(private val context: Context, private val engine: EngineBridge) 
         prefs.edit().putBoolean(KEY_ON, on).apply()
         if (!on) {
             runCatching { engine.agentStop() }
-            AgentService.stop(context)
+            // An install goes on without the door, and keeps Corte awake itself.
+            if (!context.concat.linux.busy) AgentService.stop(context)
             _state.value = State()
             return
         }

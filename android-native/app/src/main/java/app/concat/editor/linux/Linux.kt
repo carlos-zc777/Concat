@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The steps of the install follow Kai's (https://github.com/SimonSchubert/Kai,
+// Apache License 2.0). See THIRD_PARTY_NOTICES.md.
+
+package app.concat.editor.linux
+
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import app.concat.editor.R
+import app.concat.editor.agent.AgentDoor
+import app.concat.editor.agent.AgentService
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class LinuxState(
+    /** This build can run a Linux on this phone. */
+    val possible: Boolean = true,
+    val installed: Boolean = false,
+    /** The agents that are in it, by id. */
+    val agents: Set<String> = emptySet(),
+    /** What is being installed: an agent's id, "" for the Linux itself, null for nothing. */
+    val installing: String? = null,
+    /** Where that is, in words, and how far when it can be known. */
+    val step: String = "",
+    val fraction: Float? = null,
+    /** The last line the installer said. */
+    val detail: String = "",
+    val error: String? = null,
+    /** The sessions open, by agent id. */
+    val sessions: Map<String, LinuxSession> = emptyMap(),
+)
+
+/**
+ * The Linux Corte carries for AI agents: a small Debian in the app's private
+ * folder, downloaded when a person asks for an agent and never before. The
+ * agents run in it as they would on a computer and edit through the door
+ * ([AgentDoor]), so whoever gets the app gets them without a terminal app.
+ */
+class Linux(private val context: Context, private val scope: CoroutineScope, private val door: () -> AgentDoor) {
+    private val root = File(context.filesDir, "linux")
+    private val rootfs = File(root, "rootfs")
+    private val tmp = File(root, "tmp")
+    private val ready = File(root, "ready")
+
+    /** Where agents work: the same path in the Linux and out of it, so a file one makes the editor can import. */
+    private val work = File(context.getExternalFilesDir(null) ?: context.filesDir, "IA")
+    private val proot = Proot(File(context.applicationInfo.nativeLibraryDir), root, rootfs, tmp, listOf(work))
+
+    private val _state = MutableStateFlow(LinuxState(possible = proot.present && arch() != null))
+    val state: StateFlow<LinuxState> = _state
+    private var job: Job? = null
+
+    val busy get() = _state.value.installing != null
+
+    init {
+        refresh()
+    }
+
+    private fun t(id: Int) = context.getString(id)
+
+    private fun arch(): String? = when (Build.SUPPORTED_ABIS.firstOrNull()) {
+        "arm64-v8a" -> "arm64"
+        "x86_64" -> "amd64"
+        else -> null
+    }
+
+    fun agents(): List<Agent> = Agents.known + Agents.custom(context)
+
+    /** Looks again at what is there. */
+    fun refresh() {
+        val installed = ready.exists()
+        val there = if (installed) agents().filter(::there).map { it.id }.toSet() else emptySet()
+        _state.update { it.copy(installed = installed, agents = there) }
+    }
+
+    /** Whether the agent's program is in one of the folders the Linux looks in. Its link may only lead somewhere in there. */
+    private fun there(agent: Agent): Boolean = agent.program.isNotEmpty() && Proot.PATH.split(':').any {
+        val file = File(rootfs, "$it/${agent.program}").toPath()
+        Files.isSymbolicLink(file) || Files.isRegularFile(file)
+    }
+
+    /** Installs [agent], and the Linux under it first when there is none. */
+    fun install(agent: Agent) {
+        if (busy) return
+        _state.update { it.copy(installing = agent.id, error = null, step = "", detail = "", fraction = null) }
+        // Minutes of work: kept awake like an export, or Android freezes it.
+        AgentService.start(context)
+        job = scope.launch(Dispatchers.IO) {
+            val failure = try {
+                if (!ready.exists()) system { !isActive }
+                say(context.getString(R.string.phoneAgents_installing, agent.title))
+                val trouble = proot.run(agent.install, 30, { !isActive }, ::detail)
+                when {
+                    !isActive -> null
+                    trouble != null -> trouble
+                    !there(agent) -> t(R.string.phoneAgents_notThere)
+                    else -> null
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "install failed", error)
+                if (isActive) error.message ?: error.toString() else null
+            }
+            Log.i(TAG, "linux: ${agent.id}: ${failure ?: "installed"}")
+            refresh()
+            _state.update { it.copy(installing = null, error = failure, fraction = null, detail = "") }
+            if (!door().state.value.on) AgentService.stop(context) else AgentService.start(context)
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+    }
+
+    private fun say(step: String, fraction: Float? = null) = _state.update { it.copy(step = step, fraction = fraction, detail = "") }
+
+    private fun detail(line: String) = _state.update { it.copy(detail = line.take(160)) }
+
+    private fun system(stopped: () -> Boolean) {
+        val arch = arch() ?: throw IOException(t(R.string.phoneAgents_notPossible))
+        delete(rootfs)
+        root.mkdirs()
+        tmp.mkdirs()
+        val archive = File(root, "rootfs.tar.xz")
+        try {
+            say(t(R.string.phoneAgents_downloading), 0f)
+            val line = URL(IMAGES + "/meta/1.0/index-user").openStream().bufferedReader().use { it.readText() }.lineSequence()
+                .filter { it.startsWith("debian;$RELEASE;$arch;default;") }.maxOrNull()
+                ?: throw IOException("no Debian $RELEASE for $arch")
+            val folder = IMAGES + line.split(';')[5].trimEnd('/')
+            val digest = URL("$folder/SHA256SUMS").openStream().bufferedReader().use { it.readText() }.lineSequence()
+                .firstOrNull { it.trim().endsWith(" rootfs.tar.xz") }?.trim()?.substringBefore(' ')
+                ?: throw IOException("no digest for the image")
+            val got = download("$folder/rootfs.tar.xz", archive, stopped)
+            if (stopped()) return
+            if (!got.equals(digest, ignoreCase = true)) throw IOException(t(R.string.phoneAgents_damaged))
+            say(t(R.string.phoneAgents_unpacking))
+            Tar.extract(archive, rootfs, stopped)
+        } finally {
+            archive.delete()
+        }
+        if (stopped()) return
+        configure()
+        say(t(R.string.phoneAgents_preparing))
+        val trouble = proot.run(
+            "apt-get update && apt-get install -y --no-install-recommends $PACKAGES && apt-get clean", 30, stopped, ::detail,
+        )
+        if (stopped()) return
+        if (trouble != null) throw IOException(trouble)
+        // Only now: one cut short begins again instead of passing for whole.
+        ready.writeText("debian $RELEASE\n")
+    }
+
+    /** What an image made for a computer needs before it runs under proot on a phone. */
+    private fun configure() {
+        fun write(path: String, text: String) {
+            val file = File(rootfs, path)
+            file.parentFile?.mkdirs()
+            // The image links this to a service that does not run here.
+            Files.deleteIfExists(file.toPath())
+            file.writeText(text)
+        }
+        write("etc/resolv.conf", "nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+        write("etc/hosts", "127.0.0.1\tlocalhost\n::1\tlocalhost\n")
+        // Writes are not waited for one by one: minutes less on a phone.
+        write("etc/dpkg/dpkg.cfg.d/force-unsafe-io", "force-unsafe-io\n")
+        // apt may not become the user it downloads as.
+        write("etc/apt/apt.conf.d/99corte", "APT::Sandbox::User \"root\";\n")
+        write("etc/profile.d/corte.sh", "export PATH=${Proot.PATH}\n")
+        for (path in listOf("var/lib/apt/lists/partial", "var/cache/apt/archives/partial", "var/lib/dpkg/updates", "var/log", "run/lock", "tmp", "root/.local/bin")) {
+            File(rootfs, path).mkdirs()
+        }
+    }
+
+    /** Downloads [address] to [file], and its SHA-256. */
+    private fun download(address: String, file: File, stopped: () -> Boolean): String {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 30_000
+        try {
+            if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}: $address")
+            val total = connection.contentLengthLong
+            val digest = MessageDigest.getInstance("SHA-256")
+            var done = 0L
+            var told = 0L
+            file.outputStream().use { out ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (!stopped()) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        done += read
+                        if (total > 0 && done - told > 500_000) {
+                            told = done
+                            _state.update { it.copy(fraction = done.toFloat() / total, detail = "${done / 1_000_000} / ${total / 1_000_000} MB") }
+                        }
+                    }
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** The session of [agent] - null for a plain shell - the one open if there is one, with the door open for it. Off the main thread. */
+    fun open(agent: Agent?): LinuxSession {
+        val id = agent?.id ?: SHELL
+        _state.value.sessions[id]?.takeIf { it.running.value }?.let { return it }
+        val door = door()
+        if (!door.state.value.on) door.set(true)
+        val at = door.state.value
+        if (!at.on) throw IOException(at.error ?: "the door for agents did not open")
+        Agents.connect(File(rootfs, "root"), at)
+        work.mkdirs()
+        for (name in listOf("AGENTS.md", "CLAUDE.md", "GEMINI.md")) {
+            val file = File(work, name)
+            // A person's own words stay.
+            if (!file.exists() || file.readText().startsWith("# Corte\n")) file.writeText(Agents.GUIDE)
+        }
+        // An agent that ends leaves its last words and a shell to read them in.
+        val command = agent?.let { "${it.command}; echo; exec bash -l" } ?: "exec bash -l"
+        val env = mapOf("CORTE_MCP_URL" to at.address, "CORTE_MCP_TOKEN" to at.token)
+        val session = LinuxSession(id, scope, tmp) { size, pid, columns, rows ->
+            proot.terminal(command, work.absolutePath, env, size, pid, columns, rows)
+        }
+        _state.update { it.copy(sessions = it.sessions + (id to session)) }
+        return session
+    }
+
+    fun close(session: LinuxSession) {
+        session.end()
+        _state.update { it.copy(sessions = it.sessions.filterValues { open -> open !== session }) }
+    }
+
+    /** Adds an agent of the person's own. */
+    fun add(title: String, install: String, command: String): Agent {
+        val agent = Agents.made(title, install, command)
+        Agents.save(context, Agents.custom(context).filter { it.id != agent.id } + agent)
+        return agent
+    }
+
+    fun forget(agent: Agent) {
+        Agents.save(context, Agents.custom(context).filter { it.id != agent.id })
+        refresh()
+    }
+
+    /** Takes the Linux away with every agent and its account in it. The projects are elsewhere and stay. */
+    fun remove() {
+        if (busy) return
+        _state.value.sessions.values.forEach { it.end() }
+        _state.update { it.copy(sessions = emptyMap(), installing = "", step = t(R.string.phoneAgents_removing), error = null) }
+        scope.launch(Dispatchers.IO) {
+            ready.delete()
+            delete(root)
+            _state.update { it.copy(installing = null) }
+            refresh()
+        }
+    }
+
+    /** Deletes a folder and never follows a link out of it. */
+    private fun delete(folder: File) {
+        if (!Files.isSymbolicLink(folder.toPath())) folder.listFiles()?.forEach(::delete)
+        folder.delete()
+    }
+
+    private companion object {
+        const val TAG = "corte-linux"
+        const val SHELL = "shell"
+        const val IMAGES = "https://images.linuxcontainers.org"
+        const val RELEASE = "bookworm"
+        const val PACKAGES = "bash ca-certificates curl wget git nano less unzip xz-utils python3 tar coreutils procps"
+    }
+}

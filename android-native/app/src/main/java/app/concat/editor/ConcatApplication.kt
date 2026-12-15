@@ -10,6 +10,7 @@ import app.concat.editor.api.ConcatApi
 import app.concat.editor.engine.EngineBridge
 import app.concat.editor.engine.EngineFactory
 import app.concat.editor.export.ExportManager
+import app.concat.editor.linux.Linux
 import app.concat.editor.media.MediaCache
 import app.concat.editor.models.ModelStore
 import app.concat.editor.ui.settings.AppLanguage
@@ -36,6 +37,9 @@ class ConcatApplication : Application() {
     val models: ModelStore by lazy { ModelStore(this, api, scope) }
     /** The door AI agents edit through, when Settings has it open. */
     val agents: AgentDoor by lazy { AgentDoor(this, engine.getOrThrow()) }
+
+    /** The Linux that AI agents run in, when a person installed one. */
+    val linux: Linux by lazy { Linux(this, scope) { agents } }
 
     override fun onCreate() {
         super.onCreate()

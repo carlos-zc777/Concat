@@ -314,6 +314,31 @@ own accelerator behind it where the runtime has one: CoreML on macOS,
 NNAPI on Android. How each platform carries the runtime is under
 "ONNX Runtime" above.
 
+## Corte's Linux for AI agents (Android)
+
+- **Kai** (https://github.com/SimonSchubert/Kai), Copyright Simon Schubert,
+  Apache License 2.0 (`android-native/proot/LICENSE-Apache-2.0.txt`). The
+  terminal, the unpacking of the Linux and the running of proot in
+  `android-native/app/src/main/java/app/concat/editor/linux` and
+  `ui/agents/TerminalPane.kt` come from it, changed; each file says so. So
+  does `android-native/proot/build-proot.sh`.
+- **PRoot**, Termux's fork
+  (https://github.com/termux/proot/tree/4dba3afbf3a63af89b4d9c1a59bf2bda10f4d10f),
+  Copyright PRoot developers, GPL-2.0
+  (https://www.gnu.org/licenses/old-licenses/gpl-2.0.html): `libproot.so`,
+  `libproot-loader.so` and `libproot-loader32.so` in
+  `android-native/app/src/proot/jniLibs`, as Kai builds them from that source
+  with `build-proot.sh`. A program of its own the app starts, not linked
+  into it.
+- **talloc 2.4.3** (https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz),
+  Copyright Andrew Tridgell, Stefan Metzmacher and contributors, LGPL-3.0
+  (https://www.gnu.org/licenses/lgpl-3.0.html): `libtalloc.so` beside them,
+  which proot loads.
+- **XZ for Java** (https://tukaani.org/xz/java.html), 0BSD.
+- The Debian system and the agents themselves are not part of Corte: a
+  person who asks for one downloads them from Linux Containers and from the
+  agent's own maker, under their own terms.
+
 ## The model mirror
 
 Every downloaded model named above is mirrored onto a release of Concat's own

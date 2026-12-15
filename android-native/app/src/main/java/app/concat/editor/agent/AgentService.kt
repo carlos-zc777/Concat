@@ -33,7 +33,7 @@ class AgentService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CLOSE) {
-            concat.agents.set(false)
+            if (concat.linux.busy) concat.linux.cancel() else concat.agents.set(false)
             return START_NOT_STICKY
         }
         channel()
@@ -64,13 +64,14 @@ class AgentService : Service() {
             Intent(this, AgentService::class.java).setAction(ACTION_CLOSE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val installing = concat.linux.busy
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-            .setContentTitle(getString(R.string.phoneAgent_notice))
-            .setContentText(getString(R.string.phoneAgent_noticeText))
+            .setContentTitle(getString(if (installing) R.string.phoneAgents_installNotice else R.string.phoneAgent_notice))
+            .setContentText(getString(if (installing) R.string.phoneAgents_installNoticeText else R.string.phoneAgent_noticeText))
             .setOngoing(true)
             .setContentIntent(open)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.phoneAgent_close), close)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(if (installing) R.string.common_cancel else R.string.phoneAgent_close), close)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }

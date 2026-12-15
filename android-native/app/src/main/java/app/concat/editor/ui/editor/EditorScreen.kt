@@ -125,7 +125,7 @@ private class Tool(val icon: ImageVector, val label: String, val enabled: Boolea
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: String? = null) {
+fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: String? = null, onAgents: () -> Unit = {}) {
     val application = LocalContext.current.applicationContext as Application
     val model: EditorViewModel = viewModel(
         key = "$path#$session",
@@ -419,6 +419,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         mainTrackId = mainTrackId,
                         panel = panel,
                         actions = ToolActions(
+                            agents = onAgents,
                             openPanel = { panel = if (panel == it) null else it },
                             setMenu = { menu = it },
                             deselect = {
@@ -623,6 +624,8 @@ private fun Toolbar(tools: List<Tool>, key: String) {
 }
 
 private class ToolActions(
+    /** The AI agents' screen, over this one. */
+    val agents: () -> Unit,
     val openPanel: (Panel) -> Unit,
     val setMenu: (Menu) -> Unit,
     val deselect: () -> Unit,
@@ -650,6 +653,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     if (selected == null) {
         return when (menu) {
             Menu.Root -> listOf(
+                Tool(ConcatIcons.Agent, stringResource(R.string.phoneAgents_tool), onClick = a.agents),
                 Tool(ConcatIcons.Razor, stringResource(R.string.titleBar_edit), onClick = a.selectMain),
                 Tool(ConcatIcons.Wand, stringResource(R.string.phonePauses_title), active = panel == Panel.Pauses) {
                     a.selectMain()

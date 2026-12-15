@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.concat.editor.engine.Wakefulness
 import app.concat.editor.ui.EngineFailedScreen
+import app.concat.editor.ui.agents.AgentsScreen
 import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
@@ -67,9 +68,11 @@ class MainActivity : ComponentActivity() {
                 // A new editor each time a project opens, even the same one again.
                 var session by rememberSaveable { mutableIntStateOf(0) }
                 var settings by rememberSaveable { mutableStateOf(false) }
+                // The agents' screen lies over the one it was opened from, which stays as it was.
+                var agents by rememberSaveable { mutableStateOf(false) }
                 val path = open
                 if (path == null && settings) {
-                    SettingsScreen(onBack = { settings = false })
+                    SettingsScreen(onBack = { settings = false }, onAgents = { agents = true })
                 } else if (path == null) {
                     ProjectsScreen(
                         onOpen = { project, startTool ->
@@ -83,8 +86,9 @@ class MainActivity : ComponentActivity() {
                     EditorScreen(path, session, onClosed = {
                         open = null
                         tool = null
-                    }, startTool = tool)
+                    }, startTool = tool, onAgents = { agents = true })
                 }
+                if (agents) AgentsScreen(editing = path != null, onBack = { agents = false })
             }
         }
     }

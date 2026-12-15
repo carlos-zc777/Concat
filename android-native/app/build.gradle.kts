@@ -10,16 +10,20 @@ plugins {
 // and runs on the in-memory FakeEngineBridge. See ../README.md.
 val hasEngineBindings = file("src/main/java/uniffi").isDirectory
 
-// The version is the workspace's (src/Cargo.toml), as every other build of
-// Concat reads it. The version code continues the one the Slint app's
-// packager gave every release (1 << 24, then major, minor and patch a byte
-// each: 0.2.12 is 16777740), so this app installs over it as an update.
+// Corte's own version (../version.txt): a first number for each big step, a
+// second for what comes between (1.0, 1.1, ... 2.0). Its code starts over
+// the ones it had while it took Concat's (16777742 was the last), or a phone
+// would refuse it as older.
+val corteVersion: String = rootProject.file("version.txt").readText().trim()
+val corteVersionCode: Int = corteVersion.split('.').map { it.toInt() }
+    .let { (1 shl 25) + it[0] * 10_000 + it.getOrElse(1) { 0 } * 100 + it.getOrElse(2) { 0 } }
+
+// The engine's, which is Concat's (src/Cargo.toml): said in the details a
+// report carries.
 val concatVersion: String = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
     .find(rootProject.file("../src/Cargo.toml").readText())
     ?.groupValues?.get(1)
     ?: throw GradleException("no version in src/Cargo.toml")
-val concatVersionCode: Int = concatVersion.substringBefore('-').split('.').map { it.toInt() }
-    .let { (major, minor, patch) -> (1 shl 24) + (major shl 16) + (minor shl 8) + patch }
 
 // The ABIs to package: the phones' arm64 unless told otherwise
 // (-Pabis=arm64-v8a,x86_64 for an emulator on an x86_64 runner).
@@ -36,8 +40,9 @@ android {
         applicationId = "app.corte.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = concatVersionCode
-        versionName = concatVersion
+        versionCode = corteVersionCode
+        versionName = corteVersion
+        buildConfigField("String", "CONCAT_VERSION", "\"$concatVersion\"")
         ndk { abiFilters += abis }
         buildConfigField("boolean", "ENGINE_BINDINGS", hasEngineBindings.toString())
         // CI's emulator build only (-Psmoke=true): exports a pushed clip on
@@ -67,6 +72,8 @@ android {
     sourceSets {
         getByName("main") {
             if (hasEngineBindings) java.srcDir("src/native/java")
+            // proot, which runs the agents' Linux (../proot/build-proot.sh).
+            jniLibs.srcDir("src/proot/jniLibs")
         }
     }
 
@@ -74,7 +81,11 @@ android {
         // Compressed in the APK, as cargo-apk packs the Slint app's, so the
         // two sizes compare like for like. (AGP's default stores them
         // uncompressed for mmap, which is a bigger download.)
+        // proot could not run otherwise: Android unpacks them to the one
+        // folder an app may run a program from.
         jniLibs.useLegacyPackaging = true
+        // Programs, not libraries, and stripped already.
+        jniLibs.keepDebugSymbols += setOf("**/libproot*.so", "**/libtalloc.so")
     }
 }
 
@@ -90,6 +101,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // UniFFI's Kotlin calls the engine through JNA.
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+    // Unpacks the agents' Linux, which comes as .tar.xz.
+    implementation("org.tukaani:xz:1.10")
 }
 
 // The app's words: the same locale files the desktop reads

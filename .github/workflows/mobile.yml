@@ -349,7 +349,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir stage
-          cp "$APK" "stage/Concat-$VERSION-android-${{ matrix.abi }}.apk"
+          cp "$APK" "stage/Corte-$(tr -d '[:space:]' < android-native/version.txt)-${{ matrix.abi }}.apk"
           ls -l stage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -381,7 +381,7 @@ jobs:
     name: Android smoke (API ${{ matrix.api }})
     needs: android
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -421,7 +421,7 @@ jobs:
       # phone the moment an export started (#747), and a launch alone never
       # gets that far. The line runs only once the first has passed.
       - name: Start the APK on an emulator, and export on it
-        timeout-minutes: 30
+        timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api }}
@@ -435,8 +435,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: |
-            scripts/ci/smoke-android.sh --out smoke-android --wait 60 apk/Concat-*.apk
-            scripts/ci/smoke-android.sh --out smoke-android/export --no-install --export src/crates/concat-media/fixtures/picture-starts-late.mov apk/Concat-*.apk
+            scripts/ci/smoke-android.sh --out smoke-android --wait 60 apk/Corte-*.apk
+            scripts/ci/smoke-android.sh --out smoke-android/export --no-install --export src/crates/concat-media/fixtures/picture-starts-late.mov apk/Corte-*.apk
             scripts/ci/pantallas-corte.sh smoke-android/pantallas
 
       # The log, the screenshot and the rest, pass or fail.

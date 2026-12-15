@@ -102,7 +102,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
  * to logcat only.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, model: SettingsViewModel = viewModel()) {
     val models by model.models.state.collectAsStateWithLifecycle()
     val version by model.version.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<ModelInfo?>(null) }
@@ -132,6 +132,14 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
             }
             if (!models.loaded) item { Text(stringResource(R.string.phoneCommon_loading), color = Palette.muted, fontSize = 12.sp) }
             item { Heading(stringResource(R.string.phoneAgent_title)) }
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).clickable(onClick = onAgents).padding(12.dp),
+                ) {
+                    Text(stringResource(R.string.phoneAgents_open), color = Palette.text, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.phoneAgents_openExplain), color = Palette.muted, fontSize = 12.sp)
+                }
+            }
             item { AgentCard(model) }
             item { Heading(stringResource(R.string.settings_about)) }
             item {
@@ -139,16 +147,17 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    About(stringResource(R.string.phoneSettings_app), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    About(stringResource(R.string.phoneSettings_app), BuildConfig.VERSION_NAME)
                     // The AGPL's due: whose work this is, its licence and its source.
                     Text(stringResource(R.string.phoneSettings_basedOn), color = Palette.muted, fontSize = 12.sp)
                     Text("github.com/carlos-zc777/Concat", color = Palette.muted, fontSize = 12.sp)
+                    Text(stringResource(R.string.phoneAgents_credits), color = Palette.muted, fontSize = 12.sp)
                     // What a bug report needs, kept off the screen: copied whole.
                     val context = LocalContext.current
                     var copied by remember { mutableStateOf(false) }
                     TextButton(onClick = {
                         val details = listOf(
-                            "Corte ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            "Corte ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, Concat ${BuildConfig.CONCAT_VERSION})",
                             "Engine ${version?.concat ?: "?"}, API ${version?.apiVersion ?: "?"}" + if (model.fake) ", in memory" else "",
                             "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
                             "ABI ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}",

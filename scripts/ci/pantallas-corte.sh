@@ -19,6 +19,14 @@ tap() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input tap $at
 hold() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input swipe $at $at 900; else echo "not on screen: $1"; fi; }
 # The emulator's own apps stall now and then, and their dialog covers ours.
 adb shell settings put global hide_error_dialogs 1
+api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+# Before Android 13 an app's language is the phone's: the whole phone in Spanish.
+if [ "$api" -lt 33 ]; then
+  adb root > /dev/null; sleep 5; adb wait-for-device
+  adb shell "setprop persist.sys.locale es-US; setprop sys.boot_completed 0; stop; sleep 3; start"
+  for _ in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 5; done
+  sleep 15; adb shell settings put global hide_error_dialogs 1; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+fi
 # A clip of somebody talking with pauses of 1, 1.5 and 2 seconds, in place of
 # the silent one, so the Silences tool has something to find.
 if { sudo apt-get update -q && sudo apt-get install -y -q espeak-ng ffmpeg; } > /tmp/apt.log 2>&1; then
@@ -30,7 +38,7 @@ if { sudo apt-get update -q && sudo apt-get install -y -q espeak-ng ffmpeg; } > 
     "[0]aresample=44100,adelay=1000,apad=pad_dur=1.5[a];[1]aresample=44100,apad=pad_dur=2[b];[2]aresample=44100[c];[a][b][c]concat=n=3:v=0:a=1[s]" \
     -map 3:v -map "[s]" -shortest -pix_fmt yuv420p -c:v libx264 -c:a aac /tmp/voz.mp4
   ffmpeg -hide_banner -i /tmp/voz.mp4 -af silencedetect=noise=-40dB:d=0.4 -f null - 2>&1 | grep -E "Duration|silence_"
-  scripts/ci/smoke-android.sh --out "$out/voz" --no-install --export /tmp/voz.mp4 apk/Concat-*.apk > /dev/null || echo "the talking clip did not export"
+  scripts/ci/smoke-android.sh --out "$out/voz" --no-install --export /tmp/voz.mp4 apk/Corte-*.apk > /dev/null || echo "the talking clip did not export"
 else
   echo "no voice to test with:"; tail -5 /tmp/apt.log
 fi
@@ -72,7 +80,7 @@ n=$(ls /tmp/mul[0-9] 2>/dev/null | wc -l)
 if [ "$n" -gt 0 ]; then
   ffmpeg -v error -y $(for f in /tmp/mul[0-9]; do echo "-i $f"; done) -f lavfi -i testsrc2=s=540x960:r=30 -filter_complex \
     "concat=n=$n:v=0:a=1[s]" -map $n:v -map "[s]" -shortest -pix_fmt yuv420p -c:v libx264 -c:a aac /tmp/mul.mp4
-  scripts/ci/smoke-android.sh --out "$out/mul" --no-install --export /tmp/mul.mp4 apk/Concat-*.apk > /dev/null || echo "the filler clip did not export"
+  scripts/ci/smoke-android.sh --out "$out/mul" --no-install --export /tmp/mul.mp4 apk/Corte-*.apk > /dev/null || echo "the filler clip did not export"
   adb shell am force-stop $package
   adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
   sleep 10
@@ -164,6 +172,38 @@ except Exception as error:
     print("agent in background: failed:", error)
 PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
+# The agents' own Linux: each one installed by its maker's installer, and
+# asked whether it reaches the editor. All five where time allows.
+says() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '\n' ' ' | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | sed 's/&#10;/\n/g' | grep -vE '^ *$'; }
+enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }
+adb shell am force-stop $package
+adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 10
+tap IA; shot 3 agentes-lista
+list="OpenCode"; [ "$api" -ge 33 ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Grok"
+IFS='|' read -ra wanted <<< "$list"
+for agent in "${wanted[@]}"; do
+  began=$(date +%s); at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
+  sleep 12; [ "$agent" = OpenCode ] && shot 1 agentes-instalando
+  for _ in $(seq 1 100); do says | grep -q '^Cancelar$' || break; sleep 6; done
+  echo "linux $agent: $(($(date +%s) - began)) s: $(says | grep -E 'No se pudo' | head -3)"
+done
+shot 1 agentes-instalados; says | tr '\n' ' '; echo
+adb shell input swipe 540 1900 540 900 400; sleep 1; tap Terminal; sleep 12; shot 1 terminal
+enter 'for%sa%sin%sclaude%scodex%sgemini%sopencode%sgrok;%sdo%secho%s$a%s$(timeout%s60%s$a%s--version%s2>&1|head%s-1);%sdone'; sleep 60; shot 1 terminal-versiones; says | tail -12
+enter 'clear;OPENCODE_CONFIG=/root/.corte/opencode.json%sopencode%smcp%slist'; sleep 25; shot 1 terminal-opencode; says | tail -12
+if [ "$api" -ge 33 ]; then
+  enter 'clear;codex%smcp%slist'; sleep 8; enter 'gemini%smcp%slist'; sleep 25; enter 'grok%smcp%sdoctor%scorte'; sleep 25; shot 1 terminal-otros; says | tail -30
+fi
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 2
+for agent in "${wanted[@]}"; do
+  [ -n "$(spot 'Ver video')" ] && { tap Cerrar; sleep 2; }
+  [ -z "$(spot "$agent")" ] && { tap IA; sleep 3; }
+  at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
+  shot 25 "agente-${agent%% *}"; echo "opened $agent:"; says | head -25
+  tap Cerrar; sleep 2
+done
+adb logcat -d | grep -E "corte-linux|AndroidRuntime: [A-Z]+ EXCEPTION|FATAL EXCEPTION|Fatal signal" | tail -20
+adb shell run-as $package true 2>/dev/null; adb shell df -h /data | tail -1
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
 sleep 10

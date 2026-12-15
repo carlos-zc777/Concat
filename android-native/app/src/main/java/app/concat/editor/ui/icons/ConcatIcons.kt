@@ -147,6 +147,8 @@ object ConcatIcons {
     val TextMark: ImageVector by lazy { glyph("text-mark", Layer(Paint.Stroked, "M12 4v16 M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2 M9 20h6")) }
     val StepBack: ImageVector by lazy { glyph("step-back", Layer(Paint.Stroked, "M13.971 4.285A2 2 0 0 1 17 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z M21 20V4")) }
     val Brush: ImageVector by lazy { glyph("brush", Layer(Paint.Stroked, "m11 10 3 3 M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031")) }
+    /** An AI agent: lucide's "bot". */
+    val Agent: ImageVector by lazy { glyph("bot", Layer(Paint.Stroked, "M12 8V4H8 M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2H6a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z M2 14h2 M20 14h2 M15 13v2 M9 13v2")) }
     val Eraser: ImageVector by lazy { glyph("eraser", Layer(Paint.Stroked, "M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21 M5.082 11.09l8.828 8.828")) }
     val StepForward: ImageVector by lazy { glyph("step-forward", Layer(Paint.Stroked, "M10.029 4.285A2 2 0 0 0 7 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z M3 4v16")) }
     val SkipBack: ImageVector by lazy { glyph("skip-back", Layer(Paint.Stroked, "M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z M3 20V4")) }
