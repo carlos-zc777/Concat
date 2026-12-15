@@ -68,6 +68,10 @@ class NativeEngineBridge(context: Context) : EngineBridge {
     override fun call(request: String): String = api.call(request)
 
     override fun preview(projectPath: String): PreviewBridge = NativePreview(api.preview(projectPath))
+
+    override fun agentStart(port: Int, token: String): Int = api.agentStart(port, token)
+
+    override fun agentStop() = api.agentStop()
 }
 
 private class NativePreview(private val preview: Preview) : PreviewBridge {

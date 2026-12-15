@@ -97,6 +97,49 @@ if [ "$n" -gt 0 ]; then
   adb logcat -d | grep -E "fillers:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
   adb shell input keyevent KEYCODE_HOME; sleep 3
 fi
+# The door for AI agents: on in Settings, open again after a restart, and
+# an agent (this script, over MCP's HTTP transport) adds a title to the
+# project on screen.
+adb shell am force-stop $package
+adb shell am start -W -n $package/app.concat.editor.MainActivity; sleep 8
+adb shell input tap 960 2230; sleep 3
+for _ in 1 2 3 4; do [ -n "$(spot 'Dejar que un agente de IA edite')" ] && break; adb shell input swipe 540 1800 540 700 400; sleep 1; done
+at=$(spot 'Dejar que un agente de IA edite'); [ -n "$at" ] && adb shell input tap 940 "${at#* }"
+shot 3 agente-ajustes
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+key=$(adb shell cat /sdcard/ui.xml | grep -oE 'text="[0-9a-f]{48}"' | head -1 | cut -d'"' -f2)
+echo "agent key seen: ${key:+yes}"
+adb shell am force-stop $package
+adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
+sleep 10
+adb forward tcp:47321 tcp:47321
+KEY="$key" PROJECT="$files/Concat/smoke" python3 - <<'PY'
+import json, os, urllib.request
+key, project = os.environ["KEY"], os.environ["PROJECT"]
+def post(message, token=key):
+    request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps(message).encode(), {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as reply:
+            body = reply.read().decode()
+            return reply.status, json.loads(body) if body else None
+    except urllib.error.HTTPError as error:
+        return error.code, None
+print("agent wrong key:", post({"jsonrpc": "2.0", "id": 0, "method": "ping"}, "x" * 48)[0])
+status, hello = post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "prueba", "version": "1"}}})
+print("agent initialize:", status, (hello or {}).get("result", {}).get("serverInfo"))
+post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+status, tools = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+print("agent tools:", status, len((tools or {}).get("result", {}).get("tools", [])))
+def call(id, name, arguments):
+    status, reply = post({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})
+    result = (reply or {}).get("result", {})
+    text = " ".join(part.get("text", "") for part in result.get("content", []))[:300]
+    print(f"agent {name}:", status, "error" if result.get("isError") else "ok", text)
+call(3, "project_open", {"path": project})
+call(4, "title_add", {"path": project, "start": 0.0, "duration": 6.0, "above": True, "style": {"content": "Hola desde Claude", "fontSize": 0.08, "color": "#ffd400"}})
+PY
+shot 5 agente-editor
+adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
 sleep 10

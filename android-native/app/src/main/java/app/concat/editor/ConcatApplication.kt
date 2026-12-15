@@ -5,6 +5,7 @@ package app.concat.editor
 
 import android.app.Application
 import android.content.Context
+import app.concat.editor.agent.AgentDoor
 import app.concat.editor.api.ConcatApi
 import app.concat.editor.engine.EngineBridge
 import app.concat.editor.engine.EngineFactory
@@ -16,6 +17,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** One editor per process: the API, and the export that outlives any screen. */
 class ConcatApplication : Application() {
@@ -32,6 +34,18 @@ class ConcatApplication : Application() {
     val api: ConcatApi by lazy { ConcatApi(engine.getOrThrow()) }
     val exports: ExportManager by lazy { ExportManager(this, api, scope) }
     val models: ModelStore by lazy { ModelStore(this, api, scope) }
+    /** The door AI agents edit through, when Settings has it open. */
+    val agents: AgentDoor by lazy { AgentDoor(this, engine.getOrThrow()) }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Left open last time: open again, off the main thread (the engine
+        // may be starting).
+        if (getSharedPreferences("agent", MODE_PRIVATE).getBoolean("on", false)) {
+            scope.launch { if (engineFailure == null) runCatching { agents.restore() } }
+        }
+    }
+
     /** The timeline's filmstrips and waveforms, cached in memory. */
     val media: MediaCache by lazy { MediaCache(api, scope) }
 

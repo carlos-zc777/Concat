@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,6 +70,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val app = application.concat
     val models = app.models
     val fake get() = app.api.engine.isFake
+    val agents = app.agents
+
+    fun setAgents(on: Boolean) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { agents.set(on) }
+    }
+
+    fun newAgentKey() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { agents.newKey() }
+    }
     private val _version = MutableStateFlow<VersionInfo?>(null)
     val version: StateFlow<VersionInfo?> = _version
 
@@ -119,6 +129,8 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
             }
             if (!models.loaded) item { Text(stringResource(R.string.phoneCommon_loading), color = Palette.muted, fontSize = 12.sp) }
+            item { Heading(stringResource(R.string.phoneAgent_title)) }
+            item { AgentCard(model) }
             item { Heading(stringResource(R.string.settings_about)) }
             item {
                 Column(
@@ -229,6 +241,41 @@ private fun LanguageChoice(name: String, chosen: Boolean, onClick: () -> Unit) =
         fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
     )
+
+/** The door AI agents edit through: on or off, and how to set an agent up with it. */
+@Composable
+private fun AgentCard(model: SettingsViewModel) {
+    val door by model.agents.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.phoneAgent_allow), color = Palette.text, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.phoneAgent_explain), color = Palette.muted, fontSize = 12.sp)
+            }
+            Switch(checked = door.on, onCheckedChange = { copied = false; model.setAgents(it) })
+        }
+        door.error?.let { Text(stringResource(R.string.phoneAgent_failed, it), color = Palette.muted, fontSize = 12.sp) }
+        if (door.on) {
+            About(stringResource(R.string.phoneAgent_address), door.address)
+            About(stringResource(R.string.phoneAgent_key), door.token)
+            Text(stringResource(R.string.phoneAgent_howTo), color = Palette.muted, fontSize = 12.sp)
+            OutlinedButton(
+                onClick = {
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Corte", door.claudeCommand))
+                    copied = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(if (copied) R.string.phoneSettings_copied else R.string.phoneAgent_copyCommand)) }
+            TextButton(onClick = { copied = false; model.newAgentKey() }) { Text(stringResource(R.string.phoneAgent_newKey)) }
+        }
+    }
+}
 
 @Composable
 private fun Heading(text: String) =

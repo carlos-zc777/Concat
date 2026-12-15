@@ -32,6 +32,16 @@ interface EngineBridge {
 
     /** The picture and sound of an open project. */
     fun preview(projectPath: String): PreviewBridge
+
+    /**
+     * Lets AI agents edit through this engine: MCP over HTTP at
+     * `http://127.0.0.1:<port>/mcp`, each request presenting [token] as a
+     * bearer. [port] 0 takes any free one. The port, or throws.
+     */
+    fun agentStart(port: Int, token: String): Int = throw UnsupportedOperationException("no engine to let agents into")
+
+    /** Closes the agents' door, if it is open. */
+    fun agentStop() {}
 }
 
 /** One project's picture and sound. */

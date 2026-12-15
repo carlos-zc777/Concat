@@ -25,6 +25,7 @@ use concat_doc::{Rate, TickDur};
 use concat_host::Session;
 use concat_host::playback::{ClipSpec, Playback, PlaybackEvents};
 
+mod agent;
 mod api;
 mod gpu_guard;
 mod preview;

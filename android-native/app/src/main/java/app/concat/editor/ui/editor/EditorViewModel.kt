@@ -88,6 +88,18 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private var closed = false
 
     init {
+        // An AI agent edited this project through the door in Settings: read
+        // it again, so the timeline moves while the agent works.
+        viewModelScope.launch {
+            val here = runCatching { File(path).canonicalPath }.getOrDefault(path)
+            api.rawEvents.collect { event ->
+                if (event.optString("event") != "agent.call") return@collect
+                if (event.optString("method") in AGENT_READS) return@collect
+                val named = event.optString("path").takeIf { it.isNotEmpty() } ?: return@collect
+                if (runCatching { File(named).canonicalPath }.getOrDefault(named) != here) return@collect
+                change(t(R.string.phoneAgent_title)) { api.get(path) }
+            }
+        }
         viewModelScope.launch {
             try {
                 val view = api.open(path)
@@ -870,3 +882,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         private const val COVER_SIDE = 160
     }
 }
+
+/** What an agent may call that changes nothing on screen. */
+private val AGENT_READS = setOf(
+    "version", "project.list", "project.get", "project.document", "project.cover", "media.probe", "media.peaks",
+    "media.filmstrip", "preview.frame", "export.status", "models.list", "captions.list", "captions.styles",
+    "shapes.list", "clips.bounds", "catalogue.list", "template.list", "project.save",
+)

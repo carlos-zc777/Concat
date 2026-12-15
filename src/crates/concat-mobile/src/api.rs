@@ -78,6 +78,10 @@ pub fn set_keep_awake(hook: Box<dyn KeepAwake>) {
 #[derive(uniffi::Object)]
 pub struct EditorApi {
     api: Arc<Mutex<Api>>,
+    /// Where the app hears events: also told of each call an agent makes.
+    events: Arc<dyn ApiEvents>,
+    /// The door agents come in by, while it is open.
+    agent: Mutex<Option<crate::agent::AgentServer>>,
 }
 
 #[uniffi::export]
@@ -88,9 +92,10 @@ impl EditorApi {
     #[uniffi::constructor]
     pub fn new(config_dir: String, data_dir: String, events: Box<dyn ApiEvents>) -> Arc<Self> {
         let events: Arc<dyn ApiEvents> = Arc::from(events);
+        let heard = Arc::clone(&events);
         let sink: concat_api::EventSink =
             Arc::new(move |event| match serde_json::to_string(&event) {
-                Ok(json) => events.event(json),
+                Ok(json) => heard.event(json),
                 Err(error) => log::warn!("api: an event did not write as JSON: {error}"),
             });
         let dirs = AppDirs {
@@ -103,6 +108,8 @@ impl EditorApi {
         concat_media::set_hardware_decode(true);
         Arc::new(EditorApi {
             api: Arc::new(Mutex::new(Api::with_dirs(dirs, sink))),
+            events,
+            agent: Mutex::new(None),
         })
     }
 
@@ -112,6 +119,38 @@ impl EditorApi {
     /// Blocking; call it off the main thread.
     pub fn call(&self, request: String) -> String {
         call_with(&self.api, &request)
+    }
+
+    /// Lets AI agents in: the MCP tools of `concat --mcp` over HTTP at
+    /// `http://127.0.0.1:<port>/mcp`, each request presenting `token` as a
+    /// bearer, editing the very projects the app has open. `port` 0 takes
+    /// any free one. Returns the port listened on. Called again, it closes
+    /// the old door first. After each call an agent makes the app hears an
+    /// `agent.call` event: `{"event": "agent.call", "method", "path"}`.
+    pub fn agent_start(&self, port: i32, token: String) -> Result<i32, crate::MobileError> {
+        let port = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?;
+        let mut agent = self
+            .agent
+            .lock()
+            .map_err(|_| "the agents' door is poisoned".to_owned())?;
+        // The old door closes before the new one binds: same port, likely.
+        *agent = None;
+        let events = Arc::clone(&self.events);
+        let told: crate::agent::Told = Arc::new(move |method: &str, path: Option<&str>| {
+            let note = serde_json::json!({ "event": "agent.call", "method": method, "path": path });
+            events.event(note.to_string());
+        });
+        let server = crate::agent::AgentServer::start(Arc::clone(&self.api), told, port, token)?;
+        let port = i32::from(server.port());
+        *agent = Some(server);
+        Ok(port)
+    }
+
+    /// Closes the agents' door, if it is open.
+    pub fn agent_stop(&self) {
+        if let Ok(mut agent) = self.agent.lock() {
+            *agent = None;
+        }
     }
 
     /// The picture and sound of `project_path`, which must be open here
