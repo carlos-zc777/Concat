@@ -61,6 +61,8 @@ internal class Proot(
             put("PATH", PATH)
             put("TERM", "xterm-256color")
             put("LANG", "C.UTF-8")
+            // The shell's line names the folder, not the whole way to it.
+            put("PROMPT_DIRTRIM", "1")
             put("DEBIAN_FRONTEND", "noninteractive")
             put("LD_LIBRARY_PATH", root.absolutePath)
             put("PROOT_TMP_DIR", tmp.absolutePath)

@@ -225,7 +225,7 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         if (!door.state.value.on) door.set(true)
         val at = door.state.value
         if (!at.on) throw IOException(at.error ?: "the door for agents did not open")
-        Agents.connect(File(rootfs, "root"), at)
+        Agents.connect(File(rootfs, "root"), work, at)
         work.mkdirs()
         for (name in listOf("AGENTS.md", "CLAUDE.md", "GEMINI.md")) {
             val file = File(work, name)

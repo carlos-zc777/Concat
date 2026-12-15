@@ -44,9 +44,9 @@ object Agents {
         Agent(
             "codex", "Codex", "OpenAI",
             install = "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
-            // Its own sandbox needs kernel features proot does not pass on;
-            // it asks before it runs anything it does not trust instead.
-            command = "codex --sandbox danger-full-access --ask-for-approval untrusted",
+            // Its own sandbox needs kernel features proot does not pass on:
+            // what holds it in is the Linux, which sees only Corte's files.
+            command = "codex --sandbox danger-full-access --ask-for-approval on-request",
             program = "codex",
         ),
         Agent(
@@ -99,8 +99,9 @@ object Agents {
      * Writes, in the Linux's [home], where the editor's door is, the way each
      * agent reads it; before every start, as the port or key may have changed.
      * An agent's own settings are kept: only the entry named corte is Corte's.
+     * [work] is the folder they are opened in, which Corte made.
      */
-    fun connect(home: File, door: AgentDoor.State) {
+    fun connect(home: File, work: File, door: AgentDoor.State) {
         val bearer = "Bearer ${door.token}"
         fun server(url: String) = JSONObject().put(url, door.address).put("headers", JSONObject().put("Authorization", bearer))
         val own = File(home, ".corte").apply { mkdirs() }
@@ -122,6 +123,10 @@ object Agents {
             settings.put("mcpServers", servers.put("corte", server("httpUrl")))
             private(gemini).writeText(settings.toString(2))
         }
+        // Gemini leaves every server off in a folder nobody has vouched for.
+        val trusted = File(home, ".gemini/trustedFolders.json")
+        val folders = if (trusted.exists()) runCatching { JSONObject(trusted.readText()) }.getOrNull() else JSONObject()
+        if (folders != null && !folders.has(work.absolutePath)) private(trusted).writeText(folders.put(work.absolutePath, "TRUST_FOLDER").toString(2))
         table(File(home, ".codex/config.toml"), "url = \"${door.address}\"\nhttp_headers = { Authorization = \"$bearer\" }\ntool_timeout_sec = 900")
         table(File(home, ".grok/config.toml"), "url = \"${door.address}\"\nheaders = { Authorization = \"$bearer\" }")
     }

@@ -230,6 +230,8 @@ class TerminalScreen(
         if (!url.startsWith("http://") && !url.startsWith("https://")) return false
         // Drop trailing punctuation TUIs sometimes leave attached.
         url = url.trimEnd('.', ',', ';', ':', ')', ']', '"', '\'')
+        // Corte's own door, which agents name as they list their servers: no page is there.
+        if (url.startsWith("http://127.0.0.1:") && url.endsWith("/mcp")) return false
         val key = hyperlinkKey(url)
         if (key.isEmpty()) return false
         val existing = hyperlinks[key]
@@ -268,7 +270,8 @@ class TerminalScreen(
         const val MAX_HYPERLINKS = 3
 
         // Stop at whitespace, quotes, ANSI ESC, or common terminal delimiters.
-        val URL_REGEX = Regex("""https?://[^\s\u001b"'<>)\]]+""")
+        // ASCII alone, as addresses are: a box drawn round one is not part of it.
+        val URL_REGEX = Regex("""https?://[!#-&*-;=?-Z\\^-z~(]+""")
 
         /** scheme://host/path — query and fragment ignored so OAuth variants collapse. */
         fun hyperlinkKey(url: String): String {
