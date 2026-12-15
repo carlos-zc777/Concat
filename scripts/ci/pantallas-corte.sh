@@ -145,6 +145,7 @@ adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$fil
 sleep 10
 adb forward tcp:47321 tcp:47321
 ffmpeg -v error -y -f lavfi -i "sine=f=220:d=40" -f lavfi -i "sine=f=330:d=40" -filter_complex amix=inputs=2 -c:a aac /tmp/musica.m4a && adb push /tmp/musica.m4a "$files/musica.m4a" > /dev/null
+[ -f /tmp/voz.mp4 ] && adb push /tmp/voz.mp4 "$files/voz.mp4" > /dev/null
 KEY="$key" PROJECT="$files/Concat/smoke" python3 - <<'PY'
 import json, os, urllib.request
 key, project = os.environ["KEY"], os.environ["PROJECT"]
@@ -180,26 +181,36 @@ if words:
     cues = [{"start": some[0][0], "end": some[-1][1], "text": " ".join(word[2] for word in some)} for some in (words[at:at + 4] for at in range(0, len(words), 4))]
     call(40, "captions_add", {"path": project, "captions": cues})
 call(4, "title_add", {"path": project, "start": 0.0, "duration": 6.0, "above": True, "style": {"content": "Hola desde Claude", "fontSize": 0.08, "color": "#ffd400"}})
-# Silences: found, cut in one step, gone when looked for again, and back after one undo.
+# Silences, in a project of its own with pauses of 1, 1.5 and 2 seconds:
+# found, cut in one step, gone when looked for again, and back after an undo.
 def told(id, name, arguments):
     result = (post({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})[1] or {}).get("result", {})
     if result.get("isError"): print(f"agent {name}: error", str(result.get("content"))[:300])
     return result.get("structuredContent") or {}
-def silences(id):
-    found = {}
-    for turn in range(12):
-        found = told(id + turn, "pauses_find", {"path": project, **({"job": found["job"]} if found.get("job") else {"longerThan": 0.3})})
-        if found.get("state") != "running": break
-    return found
-def length(id): return told(id, "timeline_read", {"path": project}).get("timeline") or {}
-found, before = silences(60), length(75)
-print("agent pauses_find:", found.get("state"), found.get("seconds"), "s", found.get("pauses"), "unsure", found.get("unsure"))
-if found.get("pauses"):
-    middle = sum(found["pauses"][0]) / 2
-    lane = next(clip["track"] for clip in before["clips"] if clip["kind"] in ("video", "audio") and clip["start"] <= middle <= clip["end"])
-    told(76, "lane_cut", {"path": project, "trackId": lane, "ranges": found["pauses"]})
-    print("agent lane_cut:", before["duration"], "->", length(77).get("duration"), "left:", silences(80).get("pauses"))
-    told(95, "edit_undo", {"path": project}); print("agent undo:", length(96).get("duration"))
+try:
+    base = project.rsplit("/Concat/", 1)[0]
+    made = told(60, "project_create", {"location": base + "/Concat", "name": "silencios"})
+    quiet = made.get("path") or base + "/Concat/silencios"
+    print("quiet project:", str(made)[:200])
+    media = told(61, "media_import", {"path": quiet, "file": base + "/voz.mp4"}).get("createdId")
+    told(62, "clips_add_sequence", {"path": quiet, "mediaIds": [media], "start": 0.0})
+    def silences():
+        found = {}
+        for turn in range(12):
+            found = told(63, "pauses_find", {"path": quiet, **({"job": found["job"]} if found.get("job") else {"longerThan": 0.5})})
+            if found.get("state") != "running": break
+        return found
+    def lane(): return told(64, "timeline_read", {"path": quiet}).get("timeline") or {}
+    found, before = silences(), lane()
+    print("agent pauses_find:", found)
+    track = next(clip["track"] for clip in before["clips"] if clip["kind"] in ("video", "audio"))
+    told(65, "lane_cut", {"path": quiet, "trackId": track, "ranges": found["pauses"]})
+    after = lane()
+    print("agent lane_cut:", before["duration"], "->", after["duration"], [(clip["start"], clip["end"], clip.get("sourceStart")) for clip in after["clips"]])
+    print("agent pauses left:", silences().get("pauses"))
+    told(66, "edit_undo", {"path": quiet}); print("agent undo:", lane().get("duration"), len(lane().get("clips", [])), "clips")
+    told(67, "project_close", {"path": quiet})
+except Exception as error: print("agent silences: failed:", repr(error))
 # Music on a lane of its own, for the panel that lowers it under the voice.
 music = project.rsplit("/Concat/", 1)[0] + "/musica.m4a"
 def ask(id, name, arguments):

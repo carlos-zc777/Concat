@@ -206,7 +206,7 @@ pub(crate) fn find(arguments: &Value, backend: &mut dyn Backend) -> Result<Value
         }
     }
     let round = |seconds: f64| (seconds * 1e4).round() / 1e4;
-    let total: f64 = pauses.iter().map(|(start, end)| end - start).sum();
+    let total = pauses.iter().fold(0.0, |sum, (start, end)| sum + end - start);
     Ok(json!({
         "state": "done",
         "pauses": pauses.iter().map(|(start, end)| json!([round(*start), round(*end)])).collect::<Vec<_>>(),
