@@ -48,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.R
 import app.concat.editor.concat
 import app.concat.editor.linux.Agent
+import app.concat.editor.linux.Agents
 import app.concat.editor.linux.LinuxSession
 import app.concat.editor.linux.LinuxState
 import app.concat.editor.ui.components.AccentButton
@@ -113,7 +114,7 @@ fun AgentsScreen(editing: Boolean, onBack: () -> Unit) {
         if (session != null) {
             // A plain shell would run them as commands.
             val running by session.running.collectAsStateWithLifecycle()
-            if (running && linux.agents().any { it.id == session.agentId }) Requests(session::paste)
+            if (running && linux.agents().any { it.id == session.agentId }) Requests(animated = Agents.animations.id in state.agents, onWrite = session::paste)
             TerminalPane(session, Modifier.fillMaxWidth().weight(1f))
         } else {
             AgentList(state, linux.agents(), trouble, ::open)
@@ -132,8 +133,9 @@ private val REQUESTS = listOf(
 )
 
 @Composable
-private fun Requests(onWrite: (String) -> Unit) {
-    val texts = REQUESTS.map { (label, text) -> stringResource(label) to stringResource(text) }
+private fun Requests(animated: Boolean, onWrite: (String) -> Unit) {
+    val animation = R.string.phoneRequests_animation to R.string.phoneRequests_animationText
+    val texts = (if (animated) REQUESTS + animation else REQUESTS).map { (label, text) -> stringResource(label) to stringResource(text) }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -182,20 +184,10 @@ private fun AgentList(state: LinuxState, agents: List<Agent>, trouble: String?, 
                         )
                     }
                 }
-                if (state.installing == agent.id) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(state.step, color = ConcatColors.fg, fontSize = 13.sp)
-                    if (state.detail.isNotEmpty()) Text(state.detail, color = ConcatColors.fgMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(6.dp))
-                    val fraction = state.fraction
-                    if (fraction != null) {
-                        LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
-                    }
-                }
+                if (state.installing == agent.id) Progress(state)
             }
         }
+        if (state.possible) item { Animations(state) }
         if (state.possible) {
             item {
                 GhostButton(
@@ -235,6 +227,49 @@ private fun AgentList(state: LinuxState, agents: List<Agent>, trouble: String?, 
             },
             dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(R.string.common_cancel)) } },
         )
+    }
+}
+
+/** Remotion, for whoever wants animations: about a gigabyte, so never unasked. */
+@Composable
+private fun Animations(state: LinuxState) {
+    val linux = LocalContext.current.concat.linux
+    val tool = Agents.animations
+    val there = tool.id in state.agents
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(stringResource(R.string.phoneAnimations_title), color = ConcatColors.fg, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+                Text(
+                    stringResource(if (there) R.string.phoneAnimations_ready else R.string.phoneAnimations_explain),
+                    color = ConcatColors.fgMuted, fontSize = 12.sp,
+                )
+            }
+            when {
+                state.installing == tool.id -> TextButton(onClick = linux::cancel) { Text(stringResource(R.string.common_cancel)) }
+                there -> Icon(ConcatIcons.Check, stringResource(R.string.phoneAnimations_installed), tint = ConcatColors.accent)
+                else -> GhostButton(
+                    stringResource(R.string.phoneAgents_install), onClick = { linux.install(tool) },
+                    enabled = state.installing == null, height = 36.dp,
+                )
+            }
+        }
+        if (state.installing == tool.id) Progress(state)
+    }
+}
+
+/** How an install is going. */
+@Composable
+private fun Progress(state: LinuxState) {
+    Spacer(Modifier.height(8.dp))
+    Text(state.step, color = ConcatColors.fg, fontSize = 13.sp)
+    if (state.detail.isNotEmpty()) Text(state.detail, color = ConcatColors.fgMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Spacer(Modifier.height(6.dp))
+    val fraction = state.fraction
+    if (fraction != null) {
+        LinearProgressIndicator({ fraction }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
+    } else {
+        LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
     }
 }
 

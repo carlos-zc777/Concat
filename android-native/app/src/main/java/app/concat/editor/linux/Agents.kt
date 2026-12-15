@@ -69,6 +69,28 @@ object Agents {
         ),
     )
 
+    /**
+     * Not an agent but a tool for them: Remotion, which turns an animation
+     * they write into a video. Its project is [ANIMATIONS_FOLDER], put there
+     * from the app's assets before this runs; the program is linked last, so
+     * one cut short does not pass for whole. Remotion's license is the
+     * person's to meet: free for individuals and small companies only.
+     */
+    val animations = Agent(
+        "remotion", "Remotion", "remotion.dev",
+        install = "$NODE && apt-get update && apt-get install -y --no-install-recommends libnss3 libnspr4 libexpat1 libdbus-1-3 " +
+            "libatk1.0-0 libatk-bridge2.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 " +
+            "libpango-1.0-0 libcairo2 libcups2 fontconfig fonts-inter fonts-bebas-neue fonts-lato fonts-noto-color-emoji && apt-get clean && " +
+            "cd /root/animaciones && npm install --no-fund --no-audit && " +
+            "NODE_OPTIONS='--require /root/animaciones/telefono.cjs' npx --no-install remotion browser ensure && " +
+            "chmod +x corte-anima && ln -sf /root/animaciones/corte-anima /usr/local/bin/corte-anima",
+        command = "corte-anima",
+        program = "corte-anima",
+    )
+
+    /** In the Linux's home, and in the app's assets. */
+    const val ANIMATIONS_FOLDER = "animaciones"
+
     private const val PREFS = "agents"
     private const val KEY = "custom"
 
@@ -170,5 +192,27 @@ Estás dentro de Corte, un editor de video para Android. La persona te pide camb
 ## Archivos
 - Esta carpeta se llama igual para ti y para Corte: lo que dejes aquí (imágenes, música, video) puede entrar al proyecto con `media_import` usando su ruta completa.
 - Los videos que la persona abrió desde su galería ya están en el proyecto; no tienes acceso a su galería.
+"""
+
+    /** Added to [GUIDE] once Remotion is there. */
+    const val ANIMATIONS = """
+## Animaciones
+Tienes Remotion: escribes la animación en React y `corte-anima` la vuelve un video que entra al proyecto. Sirve para títulos que se mueven, contadores, gráficas, mapas, listas, flechas o intros.
+
+1. Mira `project` en `timeline_read`: la animación lleva el mismo ancho, alto y fps, salvo que la pidan en un recuadro.
+2. Las animaciones están en `/root/animaciones/src`. Ya hay dos, `Titulo` y `Contador`: úsalas si bastan. Para otra, haz un archivo nuevo que reciba `Medidas` y regístralo en `Root.tsx` con `calculateMetadata: conMedidas`.
+3. Mira un cuadro antes de hacer el video, y abre la imagen (el gris de detrás solo sale ahí): `corte-anima --cuadro 30 Titulo prueba '{"texto":"Hola","ancho":1080,"alto":1920,"fps":30,"segundos":3}'`.
+4. Haz el video: `corte-anima Titulo hola '{...}'`. La última línea es la ruta del archivo. Sale con fondo transparente, para ir encima del video; con `--solida` sale con su propio fondo, para una intro. Usa siempre el formato que da `corte-anima`: la transparencia de un .webm no se ve en el teléfono.
+5. Ponla: `media_import`, una pista nueva con `track_add`, `clip_add` en su segundo, y `preview_frame` para comprobar que se ve bien y no tapa la cara ni los subtítulos.
+
+- El teléfono tarda cerca de medio minuto o más por cada segundo de animación: hazlas de 2 a 5 segundos, avisa de la espera y deja correr el comando lo que haga falta (10 minutos o más). Hazlas de una en una.
+- Todo se mueve con `useCurrentFrame()`; nada de animaciones o transiciones de CSS, que salen cortadas.
+- Letras que ya están: Inter, Bebas Neue, Lato y emojis. Otras, con `@remotion/google-fonts`.
+"""
+
+    /** Added to [GUIDE] while it is not. */
+    const val NO_ANIMATIONS = """
+## Animaciones
+Los títulos y fotogramas clave los haces con las herramientas de Corte. Para animaciones más elaboradas (gráficas, contadores, intros) la persona puede instalar Animaciones en la pantalla IA de Corte: díselo si pide algo así, en vez de instalar tú otra cosa.
 """
 }

@@ -82,7 +82,7 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
     /** Looks again at what is there. */
     fun refresh() {
         val installed = ready.exists()
-        val there = if (installed) agents().filter(::there).map { it.id }.toSet() else emptySet()
+        val there = if (installed) (agents() + Agents.animations).filter(::there).map { it.id }.toSet() else emptySet()
         _state.update { it.copy(installed = installed, agents = there) }
     }
 
@@ -102,6 +102,7 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
             val failure = try {
                 if (!ready.exists()) system { !isActive }
                 say(context.getString(R.string.phoneAgents_installing, agent.title))
+                if (agent === Agents.animations) animations(all = true)
                 val trouble = proot.run(agent.install, 30, { !isActive }, ::detail)
                 when {
                     !isActive -> null
@@ -118,6 +119,21 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
             _state.update { it.copy(installing = null, error = failure, fraction = null, detail = "") }
             if (!door().state.value.on) AgentService.stop(context) else AgentService.start(context)
         }
+    }
+
+    /** Puts the animations' project in the Linux; not [all], only the parts that are Corte's and no one else's to change. */
+    private fun animations(all: Boolean) {
+        val home = File(rootfs, "root/${Agents.ANIMATIONS_FOLDER}")
+        fun copy(path: String) {
+            val inside = context.assets.list("${Agents.ANIMATIONS_FOLDER}/$path".trimEnd('/')).orEmpty()
+            if (inside.isNotEmpty()) return inside.forEach { copy(if (path.isEmpty()) it else "$path/$it") }
+            val file = File(home, path)
+            // What an agent wrote there before stays.
+            if (file.exists() && path.startsWith("src/")) return
+            file.parentFile?.mkdirs()
+            context.assets.open("${Agents.ANIMATIONS_FOLDER}/$path").use { input -> file.outputStream().use { input.copyTo(it) } }
+        }
+        if (all) copy("") else listOf("corte-anima", "telefono.cjs").forEach(::copy)
     }
 
     fun cancel() {
@@ -227,14 +243,17 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         if (!at.on) throw IOException(at.error ?: "the door for agents did not open")
         Agents.connect(File(rootfs, "root"), work, at)
         work.mkdirs()
+        val animated = there(Agents.animations)
+        if (animated) animations(all = false)
+        val guide = Agents.GUIDE + if (animated) Agents.ANIMATIONS else Agents.NO_ANIMATIONS
         for (name in listOf("AGENTS.md", "CLAUDE.md", "GEMINI.md")) {
             val file = File(work, name)
             // A person's own words stay.
-            if (!file.exists() || file.readText().startsWith("# Corte\n")) file.writeText(Agents.GUIDE)
+            if (!file.exists() || file.readText().startsWith("# Corte\n")) file.writeText(guide)
         }
         // An agent that ends leaves its last words and a shell to read them in.
         val command = agent?.let { "${it.command}; echo; exec bash -l" } ?: "exec bash -l"
-        val env = mapOf("CORTE_MCP_URL" to at.address, "CORTE_MCP_TOKEN" to at.token)
+        val env = mapOf("CORTE_MCP_URL" to at.address, "CORTE_MCP_TOKEN" to at.token, "CORTE_TRABAJO" to work.absolutePath)
         val session = LinuxSession(id, scope, tmp) { size, pid, columns, rows ->
             proot.terminal(command, work.absolutePath, env, size, pid, columns, rows)
         }
