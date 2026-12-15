@@ -38,9 +38,6 @@ import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
-import app.concat.editor.api.JobTracker
-import app.concat.editor.api.errorMessage
-import app.concat.editor.api.objects
 import app.concat.editor.concat
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.ChoiceChip
@@ -55,6 +52,8 @@ import app.concat.editor.ui.theme.Spacing
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -97,13 +96,10 @@ fun pausesOf(speech: List<Pair<Double, Double>>, clip: Clip, fps: Double, longer
 }
 
 /**
- * [pauses] cut out of [clip] and the lane closed up, as one undo step. The
- * last goes first, so the others' times still hold and the clip that is left
- * at the front keeps its id.
+ * [pauses] cut out of [clip] and the lane closed up, to run as one undo
+ * step. The last goes first, so the others' times still hold and the clip
+ * that is left at the front keeps its id.
  */
-fun cutPauses(clip: Clip, pauses: List<Pause>): JSONObject = Commands.batch(pauseCommands(clip, pauses))
-
-/** [cutPauses]'s commands, to run among others'. */
 fun pauseCommands(clip: Clip, pauses: List<Pause>): List<JSONObject> {
     val commands = ArrayList<JSONObject>()
     for (pause in pauses.sortedByDescending { it.start }) {
@@ -121,10 +117,10 @@ enum class PausesStep { Idle, Listening, Review }
 
 data class PausesUi(
     val step: PausesStep = PausesStep.Idle,
-    /** What was listened to: the clip as it was then, so a changed one is heard again. */
+    /** What was listened to: the lane's clips as they were then, so a changed one is heard again. */
     val heard: List<Any>? = null,
-    val speech: List<Pair<Double, Double>> = emptyList(),
-    val unsure: Boolean = false,
+    val voices: Voices = Voices(),
+    val fraction: Float = 0f,
     val longerThan: Double = 0.5,
     /** The pauses to leave as they are. */
     val kept: Set<Pause> = emptySet(),
@@ -134,48 +130,31 @@ data class PausesUi(
 /** What of a clip decides where its speech falls. */
 internal fun soundOf(clip: Clip): List<Any> = listOf(clip.id, clip.mediaId, clip.start, clip.duration, clip.sourceStart, clip.speed)
 
-/** Finding one project's pauses: `pauses.find` as a job, its answer held for choosing, then cut through the editor. */
+/** Finding one project's pauses: every clip of a lane heard, the answer held for choosing, then cut through the editor. */
 class PausesViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
     private val api = application.concat.api
     private val _ui = MutableStateFlow(PausesUi())
     val ui: StateFlow<PausesUi> = _ui
-    private val tracker = JobTracker("pauses", ::handle)
-
-    init {
-        viewModelScope.launch { api.rawEvents.collect { tracker.offer(it) } }
-    }
+    private val finder = VoiceFinder(api, path, viewModelScope)
+    private var listening: Job? = null
 
     private fun t(@StringRes id: Int): String = getApplication<Application>().getString(id)
 
-    private fun handle(event: JSONObject) {
-        when (event.optString("event")) {
-            "pauses.done" -> {
-                tracker.stop()
-                val speech = event.optJSONArray("speech")?.objects()?.map { it.optDouble("start") to it.optDouble("end") }.orEmpty()
-                _ui.update { it.copy(step = PausesStep.Review, speech = speech, unsure = event.optBoolean("unsure"), kept = emptySet()) }
-            }
-            "pauses.failed" -> {
-                tracker.stop()
-                _ui.update { it.copy(step = PausesStep.Idle, error = event.errorMessage(t(R.string.phoneJobs_didNotWork))) }
-            }
-        }
-    }
-
-    /** Listens to [clip], unless it was just heard as it stands. */
-    fun listen(clip: Clip, again: Boolean = false) {
-        val sound = soundOf(clip)
-        val now = _ui.value
-        if (!again && now.heard == sound) return
+    /** Listens to [lane], unless it was just heard as it stands. */
+    fun listen(lane: Lane, again: Boolean = false) {
+        val sound = lane.clips.map(::soundOf)
+        if (!again && _ui.value.heard == sound) return
+        val before = listening
         _ui.update { PausesUi(step = PausesStep.Listening, heard = sound, longerThan = it.longerThan) }
-        tracker.expect()
-        viewModelScope.launch {
+        listening = viewModelScope.launch {
+            before?.cancelAndJoin()
             try {
-                tracker.start(api.pausesFind(path, clip.id))
+                val voices = finder.hear(lane.clips) { done -> _ui.update { it.copy(fraction = done) } }
+                _ui.update { it.copy(step = PausesStep.Review, voices = voices, kept = emptySet()) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                tracker.stop()
-                _ui.update { it.copy(step = PausesStep.Idle, error = error.message ?: t(R.string.phoneJobs_didNotWork)) }
+                _ui.update { it.copy(step = PausesStep.Idle, error = error.message?.ifBlank { null } ?: t(R.string.phoneJobs_didNotWork)) }
             }
         }
     }
@@ -184,23 +163,26 @@ class PausesViewModel(application: Application, private val path: String) : Andr
 
     fun toggle(pause: Pause) = _ui.update { it.copy(kept = if (pause in it.kept) it.kept - pause else it.kept + pause) }
 
-    fun cut(editor: EditorViewModel, clip: Clip, pauses: List<Pause>) {
-        if (pauses.isEmpty()) return
-        editor.edit(t(R.string.phonePauses_title)) { api.apply(path, cutPauses(clip, pauses)) }
+    fun cut(editor: EditorViewModel, lane: Lane, cuts: List<Pair<Clip, List<Pause>>>) {
+        if (cuts.isEmpty()) return
+        editor.edit(t(R.string.phonePauses_title)) { api.apply(path, lane.command(cuts)) }
         _ui.update { PausesUi(longerThan = it.longerThan) }
     }
 }
 
-/** The pauses of the selected clip: found as the panel opens, then looked over and cut. */
+/** The pauses of the selected clip's whole lane: found as the panel opens, then looked over and cut. */
 @Composable
-fun PausesPanel(pauses: PausesViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit) {
+fun PausesPanel(pauses: PausesViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit) {
     val ui by pauses.ui.collectAsStateWithLifecycle()
     val sounding = clip?.takeIf { it.kind.hasSound }
-    LaunchedEffect(sounding?.let(::soundOf)) { sounding?.let { pauses.listen(it) } }
-    val found = remember(ui.speech, ui.longerThan, sounding, fps) {
-        sounding?.let { pausesOf(ui.speech, it, fps, ui.longerThan) }.orEmpty()
+    val lane = remember(sounding, clips) { laneOf(sounding, clips) }
+    LaunchedEffect(lane.clips.map(::soundOf)) { if (lane.clips.isNotEmpty()) pauses.listen(lane) }
+    val byClip = remember(ui.voices, ui.longerThan, lane, fps) {
+        lane.clips.map { it to pausesOf(ui.voices.speech[it.id].orEmpty(), it, fps, ui.longerThan) }
     }
-    val chosen = found.filter { it !in ui.kept }
+    val found = byClip.flatMap { it.second }
+    val cuts = byClip.map { (at, all) -> at to all.filter { it !in ui.kept } }.filter { it.second.isNotEmpty() }
+    val chosen = cuts.flatMap { it.second }
     val ready = sounding != null && ui.step == PausesStep.Review
     ToolPanel(
         stringResource(R.string.phonePauses_title),
@@ -211,7 +193,7 @@ fun PausesPanel(pauses: PausesViewModel, editor: EditorViewModel, clip: Clip?, f
                 AccentButton(
                     stringResource(R.string.phonePauses_cut, chosen.size),
                     onClick = {
-                        pauses.cut(editor, sounding, chosen)
+                        pauses.cut(editor, lane, cuts)
                         onClose()
                     },
                     modifier = Modifier.padding(end = Spacing.sm),
@@ -225,15 +207,19 @@ fun PausesPanel(pauses: PausesViewModel, editor: EditorViewModel, clip: Clip?, f
             sounding == null -> PanelLabel(stringResource(R.string.phoneCaptions_noSound))
             ui.step == PausesStep.Idle -> {
                 ui.error?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }
-                GhostButton(stringResource(R.string.phonePauses_again), onClick = { pauses.listen(sounding, again = true) }, modifier = Modifier.fillMaxWidth())
+                GhostButton(stringResource(R.string.phonePauses_again), onClick = { pauses.listen(lane, again = true) }, modifier = Modifier.fillMaxWidth())
             }
             ui.step == PausesStep.Listening -> {
                 PanelLabel(stringResource(R.string.phonePauses_listening))
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
+                if (ui.fraction > 0f) {
+                    LinearProgressIndicator({ ui.fraction }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
+                } else {
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
+                }
             }
-            ui.speech.isEmpty() -> PanelLabel(stringResource(R.string.phonePauses_noVoice))
+            ui.voices.speech.values.all { it.isEmpty() } -> PanelLabel(stringResource(R.string.phonePauses_noVoice))
             else -> LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                item { PausesStrip(sounding, found, ui.kept) }
+                item { PausesStrip(lane.clips.first().start, lane.clips.last().end, found, ui.kept) }
                 item {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -246,7 +232,7 @@ fun PausesPanel(pauses: PausesViewModel, editor: EditorViewModel, clip: Clip?, f
                         }
                     }
                 }
-                if (ui.unsure) item { Text(stringResource(R.string.phonePauses_unsure), style = ConcatType.label, color = ConcatColors.warn) }
+                if (ui.voices.unsure) item { Text(stringResource(R.string.phonePauses_unsure), style = ConcatType.label, color = ConcatColors.warn) }
                 item {
                     PanelLabel(
                         if (found.isEmpty()) stringResource(R.string.phonePauses_none)
@@ -256,7 +242,7 @@ fun PausesPanel(pauses: PausesViewModel, editor: EditorViewModel, clip: Clip?, f
                 items(found, key = { it.start }) { pause ->
                     PauseRow(pause, cut = pause !in ui.kept, onToggle = { pauses.toggle(pause) }) {
                         // A little before it, so a tap on play lets the cut be judged.
-                        editor.scrubTo((pause.start - 1.0).coerceAtLeast(sounding.start))
+                        editor.scrubTo((pause.start - 1.0).coerceAtLeast(0.0))
                     }
                 }
             }
@@ -282,14 +268,14 @@ private fun PauseRow(pause: Pause, cut: Boolean, onToggle: () -> Unit, onGo: () 
     }
 }
 
-/** The whole clip as a bar: what stays in the accent, the pauses that go in red, the ones kept dimmed. */
+/** The whole lane as a bar: what stays in the accent, the pauses that go in red, the ones kept dimmed. */
 @Composable
-private fun PausesStrip(clip: Clip, pauses: List<Pause>, kept: Set<Pause>) {
+private fun PausesStrip(from: Double, to: Double, pauses: List<Pause>, kept: Set<Pause>) {
     Canvas(Modifier.fillMaxWidth().height(22.dp).clip(RoundedCornerShape(Radii.md))) {
         drawRect(ConcatColors.accent.copy(alpha = 0.55f))
-        val scale = size.width / clip.duration.coerceAtLeast(1e-6).toFloat()
+        val scale = size.width / (to - from).coerceAtLeast(1e-6).toFloat()
         for (pause in pauses) {
-            val left = (pause.start - clip.start).toFloat() * scale
+            val left = (pause.start - from).toFloat() * scale
             val room = Size((pause.length.toFloat() * scale).coerceAtLeast(2f), size.height)
             drawRect(ConcatColors.launchPanel, Offset(left, 0f), room)
             drawRect(if (pause in kept) ConcatColors.fgDim.copy(alpha = 0.5f) else ConcatColors.danger, Offset(left, 0f), room)

@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +51,7 @@ import app.concat.editor.linux.Agent
 import app.concat.editor.linux.LinuxSession
 import app.concat.editor.linux.LinuxState
 import app.concat.editor.ui.components.AccentButton
+import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
@@ -108,10 +111,34 @@ fun AgentsScreen(editing: Boolean, onBack: () -> Unit) {
             }
         }
         if (session != null) {
+            // A plain shell would run them as commands.
+            val running by session.running.collectAsStateWithLifecycle()
+            if (running && linux.agents().any { it.id == session.agentId }) Requests(session::paste)
             TerminalPane(session, Modifier.fillMaxWidth().weight(1f))
         } else {
             AgentList(state, linux.agents(), trouble, ::open)
         }
+    }
+}
+
+/** Things people ask for, written into the agent's line by a tap and sent by the person. */
+private val REQUESTS = listOf(
+    R.string.phoneRequests_clean to R.string.phoneRequests_cleanText,
+    R.string.phoneRequests_captions to R.string.phoneRequests_captionsText,
+    R.string.phoneRequests_hook to R.string.phoneRequests_hookText,
+    R.string.phoneRequests_zooms to R.string.phoneRequests_zoomsText,
+    R.string.phoneRequests_chapters to R.string.phoneRequests_chaptersText,
+    R.string.phoneRequests_check to R.string.phoneRequests_checkText,
+)
+
+@Composable
+private fun Requests(onWrite: (String) -> Unit) {
+    val texts = REQUESTS.map { (label, text) -> stringResource(label) to stringResource(text) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for ((label, text) in texts) ChoiceChip(label, selected = false, onClick = { onWrite(text) })
     }
 }
 

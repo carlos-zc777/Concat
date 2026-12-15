@@ -33,6 +33,7 @@ pub mod parakeet;
 #[cfg(feature = "pocket")]
 pub mod pocket;
 pub mod fillers;
+mod heard;
 pub mod transcribe;
 pub mod tts;
 #[cfg(feature = "isolate")]

@@ -379,6 +379,9 @@ object Commands {
     fun setClipKey(clipId: String, property: String, at: Double, value: Double) =
         op("setClipKey").put("clipId", clipId).put("property", property).put("at", at).put("value", value)
 
+    /** Every key on one property gone: its own value holds again. */
+    fun clearClipKeys(clipId: String, property: String) = op("clearClipKeys").put("clipId", clipId).put("property", property)
+
     fun clearClipKey(clipId: String, property: String, at: Double) =
         op("clearClipKey").put("clipId", clipId).put("property", property).put("at", at)
 

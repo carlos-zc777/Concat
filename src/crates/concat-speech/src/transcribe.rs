@@ -967,6 +967,8 @@ pub struct Transcriber {
     /// Held for the whole transcription, which is what lets
     /// [`Transcriber::delete_model`] refuse to delete a model mid-use.
     model: Mutex<Option<LoadedModel>>,
+    /// What [`Transcriber::fillers`] heard lately.
+    heard: crate::heard::Heard,
 }
 
 impl Default for Transcriber {
@@ -982,6 +984,7 @@ impl Transcriber {
             gate: Arc::new(SingleFlight::new()),
             downloads: Arc::new(SingleFlight::new()),
             model: Mutex::new(None),
+            heard: crate::heard::Heard::default(),
         }
     }
 
@@ -1493,16 +1496,25 @@ impl Transcriber {
         if request.window.is_nan() || request.window <= 0.0 {
             return Err("the clip covers no time".into());
         }
-        cpu_backend()?;
-        progress(JobStage::Reading);
         let first = Stretch {
             path: request.path.clone(),
             audio_stream: request.audio_stream,
             source_start: request.source_start,
             window: request.window,
         };
+        let pieces: Vec<Stretch> = std::iter::once(first).chain(then.iter().cloned()).collect();
+        if let Some((found, said)) = self.heard.answer(&request.model_id, language, &pieces) {
+            log::info!(
+                "fillers: {} of {} word(s), already heard",
+                found.len(),
+                said.len(),
+            );
+            return Ok((found, said));
+        }
+        cpu_backend()?;
+        progress(JobStage::Reading);
         let mut samples = Vec::new();
-        for piece in std::iter::once(&first).chain(then) {
+        for piece in &pieces {
             if piece.window.is_nan() || piece.window <= 0.0 {
                 continue;
             }
@@ -1638,6 +1650,8 @@ impl Transcriber {
             words.len(),
             found.iter().filter(|filler| filler.clean).count(),
         );
+        self.heard
+            .keep(&request.model_id, language, &pieces, &found, &said);
         Ok((found, said))
     }
 

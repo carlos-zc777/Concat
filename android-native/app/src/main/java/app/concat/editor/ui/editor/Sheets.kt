@@ -65,11 +65,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import app.concat.editor.export.ExportState
 import app.concat.editor.ui.Palette
+import app.concat.editor.ui.theme.ConcatColors
+import app.concat.editor.ui.shortTimecode
 
 /** Settings, then progress and Cancel, then Share: the export from start to end. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExportSheet(model: EditorViewModel, onDismiss: () -> Unit) {
+fun ExportSheet(model: EditorViewModel, onGo: (ExportProblem) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val state by model.exports.state.collectAsStateWithLifecycle()
     val editor by model.ui.collectAsStateWithLifecycle()
@@ -112,6 +114,7 @@ fun ExportSheet(model: EditorViewModel, onDismiss: () -> Unit) {
                         val bytes = choice.estimate(view.width, view.height, view.fps, view.duration)
                         Text(stringResource(R.string.phoneExport_estimate, sizeLabel(bytes)), color = Palette.muted, fontSize = 12.sp)
                     }
+                    if (view != null) ExportProblems(remember(view, editor.bounds) { problemsOf(view, editor.bounds) }, onGo)
                     Button(onClick = ::start, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_export)) }
                 }
                 is ExportState.Running -> {
@@ -139,6 +142,28 @@ fun ExportSheet(model: EditorViewModel, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp).navigationBarsPadding())
         }
     }
+}
+
+/** How many of the things worth a look are listed; the rest are counted. */
+private const val PROBLEMS_SHOWN = 4
+
+/** What is worth a look before exporting: a tap goes there. */
+@Composable
+private fun ExportProblems(problems: List<ExportProblem>, onGo: (ExportProblem) -> Unit) {
+    if (problems.isEmpty()) {
+        Text(stringResource(R.string.phoneCheck_fine), color = Palette.muted, fontSize = 12.sp)
+        return
+    }
+    ExportLabel(stringResource(R.string.phoneCheck_title))
+    for (problem in problems.take(PROBLEMS_SHOWN)) {
+        Text(
+            stringResource(problem.what, shortTimecode(problem.at)),
+            color = ConcatColors.warn,
+            fontSize = 13.sp,
+            modifier = Modifier.fillMaxWidth().clickable { onGo(problem) }.padding(vertical = 6.dp),
+        )
+    }
+    if (problems.size > PROBLEMS_SHOWN) Text(stringResource(R.string.phoneCheck_more, problems.size - PROBLEMS_SHOWN), color = Palette.muted, fontSize = 12.sp)
 }
 
 @Composable

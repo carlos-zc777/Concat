@@ -17,6 +17,8 @@ spot() {
 tap() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input tap $at; else echo "not on screen: $1"; fi; }
 # Holds a finger on it.
 hold() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input swipe $at $at 900; else echo "not on screen: $1"; fi; }
+# Everything written on screen, a line each.
+says() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '\n' ' ' | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | sed 's/&#10;/\n/g' | grep -vE '^ *$'; }
 # The emulator's own apps stall now and then, and their dialog covers ours.
 adb shell settings put global hide_error_dialogs 1
 api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
@@ -78,6 +80,8 @@ print("said:", [got[i] for i in sorted(got)])
 PY
 n=$(ls /tmp/mul[0-9] 2>/dev/null | wc -l)
 if [ "$n" -gt 0 ]; then
+  # The first words said twice, for the Repeats tool: a false start, then the take.
+  ffmpeg -v error -y -i /tmp/mul0 -t 2.2 -c:a pcm_s16le -f wav /tmp/false.wav && ffmpeg -v error -y -i /tmp/false.wav -i /tmp/mul0 -filter_complex "[0]aresample=16000[a];[1]aresample=16000[b];[a][b]concat=n=2:v=0:a=1" -f wav /tmp/twice.wav && mv /tmp/twice.wav /tmp/mul0
   ffmpeg -v error -y $(for f in /tmp/mul[0-9]; do echo "-i $f"; done) -f lavfi -i testsrc2=s=540x960:r=30 -filter_complex \
     "concat=n=$n:v=0:a=1[s]" -map $n:v -map "[s]" -shortest -pix_fmt yuv420p -c:v libx264 -c:a aac /tmp/mul.mp4
   scripts/ci/smoke-android.sh --out "$out/mul" --no-install --export /tmp/mul.mp4 apk/Corte-*.apk > /dev/null || echo "the filler clip did not export"
@@ -91,6 +95,7 @@ if [ "$n" -gt 0 ]; then
   shot 2 muletillas-2; tap "Buscar muletillas"; shot 3 muletillas-3
   for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
   shot 1 muletillas-4; words
+  tap Cerrar; sleep 2; tap Repeticiones; shot 3 repeticiones-1; words; tap Cerrar; sleep 2; tap Muletillas; sleep 3
   tap "Desactivar todos los .*"; shot 2 muletillas-5
   tap "Quitar [0-9]+"; shot 6 muletillas-6; words
   # By the text: two words tapped away, then a whole stretch between two.
@@ -98,11 +103,15 @@ if [ "$n" -gt 0 ]; then
   tap "Escribir lo que se dice"; shot 3 texto-2
   for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
   shot 1 texto-3; words
+  tap "Buscar algo que se dice"; sleep 2; adb shell input text libro; sleep 1; adb shell input keyevent KEYCODE_ENTER; shot 2 texto-buscar; words
+  adb shell input keyevent KEYCODE_BACK; sleep 2
   tap "[Ll]ibro[,.]?"; hold "¿?[Cc]u[aá]ndo"; shot 2 texto-4
   tap "Quitar [0-9]+"; shot 6 texto-5; words
   # One sound pointed at with the playhead, at the very start.
   tap "Quitar aquí"; shot 6 quitar-aqui; words
-  adb logcat -d | grep -E "fillers:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
+  # Silences again, on a lane in pieces: every one of them heard.
+  adb shell input keyevent KEYCODE_BACK; sleep 1; tap Silencios; shot 15 silencios-pista; words
+  adb logcat -d | grep -E "fillers:|pauses:|corte-editor|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
   adb shell input keyevent KEYCODE_HOME; sleep 3
 fi
 # The door for AI agents: on in Settings, open again after a restart, and
@@ -122,6 +131,7 @@ adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
 sleep 10
 adb forward tcp:47321 tcp:47321
+ffmpeg -v error -y -f lavfi -i "sine=f=220:d=40" -f lavfi -i "sine=f=330:d=40" -filter_complex amix=inputs=2 -c:a aac /tmp/musica.m4a && adb push /tmp/musica.m4a "$files/musica.m4a" > /dev/null
 KEY="$key" PROJECT="$files/Concat/smoke" python3 - <<'PY'
 import json, os, urllib.request
 key, project = os.environ["KEY"], os.environ["PROJECT"]
@@ -157,8 +167,47 @@ if words:
     cues = [{"start": some[0][0], "end": some[-1][1], "text": " ".join(word[2] for word in some)} for some in (words[at:at + 4] for at in range(0, len(words), 4))]
     call(40, "captions_add", {"path": project, "captions": cues})
 call(4, "title_add", {"path": project, "start": 0.0, "duration": 6.0, "above": True, "style": {"content": "Hola desde Claude", "fontSize": 0.08, "color": "#ffd400"}})
+# Music on a lane of its own, for the panel that lowers it under the voice.
+music = project.rsplit("/Concat/", 1)[0] + "/musica.m4a"
+def ask(id, name, arguments):
+    reply = post({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})[1] or {}
+    return reply.get("result", {}).get("structuredContent") or {}
+media = ask(50, "media_import", {"path": project, "file": music}).get("createdId")
+lane = ask(51, "track_add", {"path": project, "bottom": True}).get("createdId")
+print("music:", media, lane)
+call(52, "clip_add", {"path": project, "mediaId": media, "trackId": lane, "start": 0.0})
 PY
 shot 5 agente-editor
+# The music's clip is drawn, not written: looked for lane by lane.
+for y in $(seq 1150 60 2100); do
+  [ -n "$(spot 'Bajar con la voz')" ] && break
+  adb shell input keyevent KEYCODE_BACK; [ -z "$(spot Exportar)" ] && { adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 8; }
+  adb shell input tap 700 $y; sleep 1
+done
+tap 'Bajar con la voz'; shot 2 musica-1; tap 'Bajar cuando se habla'; shot 20 musica-2; says | tr '\n' ' '; echo
+KEY="$key" PROJECT="$files/Concat/smoke" python3 - <<'PY'
+import json, os, urllib.request
+request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "project_get", "arguments": {"path": os.environ["PROJECT"]}}}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["KEY"]})
+try:
+    with urllib.request.urlopen(request, timeout=30) as reply:
+        text = json.dumps(json.load(reply)).replace("\\", "")
+    import re
+    print("music keys:", re.findall(r'"property": ?"volume"[^{}]*', text)[:12] or re.findall(r'"at"[^{}]*"property": ?"volume"[^{}]*', text)[:12])
+except Exception as error:
+    print("music keys: failed:", error)
+PY
+tap Cerrar; sleep 1; tap Exportar; shot 4 exportar-revision; says | head -12; adb shell input keyevent KEYCODE_BACK; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 1; tap Subtítulos; shot 3 subtitulos-srt
+for _ in 1 2 3; do [ -n "$(spot 'Guardar los subtítulos .*')" ] && break; adb shell input swipe 540 1900 540 1200 300; sleep 1; done
+tap 'Guardar los subtítulos .*'; sleep 4; tap '(GUARDAR|Guardar|SAVE|Save)'; shot 4 subtitulos-guardados
+adb shell "find /sdcard/Download /sdcard/Documents -name '*.srt' 2>/dev/null | head -1" | tr -d '\r' | while read -r srt; do echo "srt: $srt"; adb shell "head -8 '$srt'" < /dev/null; done
+tap Cerrar; sleep 1
+# A caption's look kept as one of one's own.
+for y in $(seq 1150 60 2100); do [ -n "$(spot 'Opacidad')" ] && [ -z "$(spot 'Volumen')" ] && break; adb shell input tap 620 $y; sleep 1; done
+tap Edición; sleep 3; adb shell input swipe 540 2000 540 1400 300; sleep 1
+tap '. Guardar este'; sleep 2; tap Guardar; shot 2 mis-estilos; says | tr '\n' ' '; echo
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+adb logcat -d | grep -E "corte-editor|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
 # Corte behind another app, long enough for Android to freeze one that is
 # not kept awake: the agent still gets its answer.
 adb shell input keyevent KEYCODE_HOME; sleep 20
@@ -174,7 +223,6 @@ PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
-says() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '\n' ' ' | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | sed 's/&#10;/\n/g' | grep -vE '^ *$'; }
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 10

@@ -249,6 +249,9 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
             onDismiss()
         }
     }
+    val saveSubtitles = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
+        if (uri != null) editor.saveSubtitles(uri)
+    }
     LaunchedEffect(Unit) { store.refresh() }
     LaunchedEffect(preferClip, sound.size) {
         val wanted = preferClip?.takeIf { id -> sound.any { it.id == id } } ?: ui.clipId?.takeIf { id -> sound.any { it.id == id } }
@@ -302,6 +305,12 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         onClick = { pickSubtitles.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream")) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.captions_importSrt)) }
+                    if (view != null && view.tracks.any { it.captions != null }) {
+                        OutlinedButton(
+                            onClick = { saveSubtitles.launch(view.name.ifBlank { "Corte" }.replace(Regex("[/\\\\:*?\"<>|]"), "-") + ".srt") },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(stringResource(R.string.phoneCaptions_saveSrt)) }
+                    }
                 }
                 CaptionsStep.Hearing -> {
                     JobProgress(ui.stage, ui.fraction)

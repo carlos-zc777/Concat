@@ -635,7 +635,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 say(t(R.string.phoneFillers_hereNothing))
                 return@change null
             }
-            val done = apply(cutPauses(clip, cuts))
+            val done = apply(Commands.batch(pauseCommands(clip, cuts)))
             if (!sound.clean) say(t(R.string.phoneFillers_hereJoined))
             val there = cuts.first().start
             _ui.update { it.copy(position = there) }
@@ -672,6 +672,48 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 val view = apply(Commands.addTextClip(_ui.value.position, Commands.textStyle(content, fontSize, color, fontWeight = fontWeight)))
                 view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
                 view
+            }
+        }
+    }
+
+    /** One of the person's own looks on [clipId]: a caption's whole lane takes it, a title its place and size too. */
+    fun useStyle(clipId: String, mine: MyStyle) {
+        val view = _ui.value.view ?: return
+        val clip = view.clip(clipId) ?: return
+        val lane = view.tracks.firstOrNull { it.id == clip.trackId }
+        change(t(R.string.phoneStyles_title)) {
+            if (lane?.captions != null) {
+                val style = JSONObject(mine.style.toString()).put("content", "")
+                apply(Commands.setCaptionLook(lane.id, JSONObject(lane.captions.toString()).put("style", style).put("offsetY", mine.offsetY)))
+            } else {
+                val style = JSONObject(mine.style.toString()).put("content", clip.text?.optString("content") ?: clip.name)
+                apply(
+                    Commands.batch(
+                        listOf(
+                            Commands.updateClip(clip.id, JSONObject().put("text", style)),
+                            Commands.setClipTransform(clip.id, mine.scale, mine.offsetX, mine.offsetY, clip.rotation),
+                        ),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** The project's captions written to [uri] as a SubRip file. */
+    fun saveSubtitles(uri: Uri) {
+        val words = _ui.value.view?.let(::subtitlesOf) ?: return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(words.toByteArray()) }
+                        ?: throw IOException("no file")
+                }
+                say(t(R.string.phoneCaptions_srtSaved))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "could not write the subtitles", error)
+                say(t(R.string.phoneJobs_didNotWork))
             }
         }
     }

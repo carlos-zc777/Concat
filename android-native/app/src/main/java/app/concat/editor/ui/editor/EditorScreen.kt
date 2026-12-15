@@ -109,10 +109,10 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words)
+private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words, Panel.Repeats, Panel.Duck)
 
 /** One tool of the bottom toolbar. */
 private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val onClick: () -> Unit)
@@ -151,6 +151,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val fillers: FillersViewModel = viewModel(
         key = "$path#$session#fillers",
         factory = viewModelFactory { initializer { FillersViewModel(application, path) } },
+    )
+    val duck: DuckViewModel = viewModel(
+        key = "$path#$session#duck",
+        factory = viewModelFactory { initializer { DuckViewModel(application, path) } },
     )
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
@@ -375,6 +379,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                         { c, s, col, wt -> model.saveText(clip.id, c, s, col, wt) },
                                         close,
                                         caption = view?.tracks?.firstOrNull { it.id == clip.trackId }?.captions != null,
+                                        onStyle = { model.useStyle(clip.id, it) },
                                     )
                                 }
                                 Panel.Effects -> PackagePanel(Shelf.Effects, catalogue, model, onMore = {
@@ -401,9 +406,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 )
                                 Panel.Stickers -> StickersPanel(ui.stickers, { card -> model.addSticker(card, stickerName(application, card)) }, close)
                                 Panel.Captions -> CaptionsSheet(captions, model, preferClip = selected?.id, onDismiss = close)
-                                Panel.Pauses -> PausesPanel(pauses, model, selected, view?.fps ?: 30.0, close)
+                                Panel.Pauses -> PausesPanel(pauses, model, selected, view?.clips.orEmpty(), view?.fps ?: 30.0, close)
                                 Panel.Fillers -> FillersPanel(fillers, model, selected, view?.clips.orEmpty(), view?.fps ?: 30.0, close)
                                 Panel.Words -> WordsPanel(fillers, model, selected, view?.clips.orEmpty(), view?.fps ?: 30.0, close)
+                                Panel.Repeats -> RepeatsPanel(fillers, model, selected, view?.clips.orEmpty(), view?.fps ?: 30.0, close)
+                                Panel.Duck -> if (view != null) selected?.let { DuckPanel(duck, model, it, view, close) }
                                 Panel.Speech -> SpeechSheet(speech, model, onDismiss = close)
                                 Panel.Voiceover -> VoiceoverSheet(voiceover, model, onDismiss = close)
                                 null -> Unit
@@ -469,7 +476,17 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     catalogueShelf?.let { shelf ->
         CatalogueSheet(shelf, catalogue, model, catalogueAdjust, onDismiss = { catalogueShelf = null })
     }
-    if (exporting) ExportSheet(model, onDismiss = { exporting = false })
+    if (exporting) {
+        ExportSheet(
+            model,
+            onGo = { problem ->
+                exporting = false
+                model.select(problem.clip)
+                model.scrubTo(problem.at)
+            },
+            onDismiss = { exporting = false },
+        )
+    }
     if (renaming && view != null) {
         RenameDialog(view.name, onDismiss = { renaming = false }) {
             model.rename(it)
@@ -664,6 +681,10 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     a.openPanel(Panel.Fillers)
                 },
                 Tool(ConcatIcons.Razor, stringResource(R.string.phoneFillers_here)) { m.cutSoundHere(mainTrackId) },
+                Tool(ConcatIcons.Copy, stringResource(R.string.phoneRepeats_title), active = panel == Panel.Repeats) {
+                    a.selectMain()
+                    a.openPanel(Panel.Repeats)
+                },
                 Tool(ConcatIcons.Book, stringResource(R.string.phoneText_title), active = panel == Panel.Words) {
                     a.selectMain()
                     a.openPanel(Panel.Words)
@@ -720,11 +741,13 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val moved = selected.scale != 1.0 || selected.offsetX != 0.0 || selected.offsetY != 0.0 || selected.rotation != 0.0
     return buildList {
         add(back)
+        if (selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Waveform, stringResource(R.string.phoneDuck_title), active = panel == Panel.Duck, onClick = open(Panel.Duck)))
         if (selected.kind == ClipKind.Text) add(Tool(ConcatIcons.TextMark, stringResource(R.string.titleBar_edit), active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
         add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split))
         if (sound) add(Tool(ConcatIcons.Wand, stringResource(R.string.phonePauses_title), active = panel == Panel.Pauses, onClick = open(Panel.Pauses)))
         if (sound) add(Tool(ConcatIcons.Eraser, stringResource(R.string.phoneFillers_title), active = panel == Panel.Fillers, onClick = open(Panel.Fillers)))
         if (sound) add(Tool(ConcatIcons.Razor, stringResource(R.string.phoneFillers_here)) { m.cutSoundHere(selected.trackId) })
+        if (sound) add(Tool(ConcatIcons.Copy, stringResource(R.string.phoneRepeats_title), active = panel == Panel.Repeats, onClick = open(Panel.Repeats)))
         if (sound) add(Tool(ConcatIcons.Book, stringResource(R.string.phoneText_title), active = panel == Panel.Words, onClick = open(Panel.Words)))
         if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
         if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))

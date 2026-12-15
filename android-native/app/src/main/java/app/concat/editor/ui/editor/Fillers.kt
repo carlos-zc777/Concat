@@ -4,6 +4,18 @@ package app.concat.editor.ui.editor
 
 import android.app.Application
 import androidx.annotation.StringRes
+import android.util.Log
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import app.concat.editor.ui.components.IconAction
+import app.concat.editor.ui.icons.ConcatIcons
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -182,6 +194,9 @@ data class FillersUi(
     val gone: Set<Int> = emptySet(),
     /** The word last tapped: a long press marks everything from it. */
     val anchor: Int? = null,
+    /** What was said twice, and which of it stays, by index. */
+    val repeats: List<Repeat> = emptyList(),
+    val repeatsStay: Set<Int> = emptySet(),
     val error: String? = null,
 )
 
@@ -247,7 +262,15 @@ class FillersViewModel(application: Application, private val path: String) : And
                     val end = word.optDouble("end")
                     SaidWord(start, end, word.optString("text"), found.any { it.start < end && it.end > start && it.text.isNotEmpty() && word.optString("text").contains(it.text, ignoreCase = true) })
                 }.orEmpty()
-                _ui.update { it.copy(step = FillersStep.Review, fillers = found, stay = stay, words = words, gone = emptySet(), anchor = null) }
+                val repeats = repeatsOf(words)
+                Log.i("corte-editor", "repeats: ${repeats.size} in ${words.size} words, ${repeats.count { it.sure }} sure")
+                _ui.update {
+                    it.copy(
+                        step = FillersStep.Review, fillers = found, stay = stay, words = words, gone = emptySet(), anchor = null,
+                        // Something said again further on may be meant: it stays until a person says so.
+                        repeats = repeats, repeatsStay = repeats.indices.filter { index -> !repeats[index].sure }.toSet(),
+                    )
+                }
             }
             "fillers.failed" -> {
                 tracker.stop()
@@ -308,6 +331,8 @@ class FillersViewModel(application: Application, private val path: String) : And
 
     fun setStay(index: Int, stays: Boolean) = _ui.update { it.copy(stay = if (stays) it.stay + index else it.stay - index) }
 
+    fun setRepeatStay(index: Int, stays: Boolean) = _ui.update { it.copy(repeatsStay = if (stays) it.repeatsStay + index else it.repeatsStay - index) }
+
     /** Every word that is only sometimes a filler, kept or let go at once. */
     fun setMaybes(stay: Boolean) = _ui.update { ui ->
         val maybes = ui.fillers.indices.filter { ui.fillers[it].maybe }.toSet()
@@ -336,15 +361,29 @@ class FillersViewModel(application: Application, private val path: String) : And
 /** The filler words of the selected clip: heard when asked, then looked over one by one and cut. */
 @Composable
 fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit) =
-    HearPanel(model, editor, clip, clips, fps, onClose, byText = false)
+    HearPanel(model, editor, clip, clips, fps, onClose, HearMode.Fillers)
 
 /** Everything said in the selected clip, written out: words tapped away are cut from the video. Heard as [FillersPanel] hears. */
 @Composable
 fun WordsPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit) =
-    HearPanel(model, editor, clip, clips, fps, onClose, byText = true)
+    HearPanel(model, editor, clip, clips, fps, onClose, HearMode.Words)
+
+/** What was said twice in the selected clip's lane: the first take of each goes. Heard as [FillersPanel] hears. */
+@Composable
+fun RepeatsPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit) =
+    HearPanel(model, editor, clip, clips, fps, onClose, HearMode.Repeats)
+
+/** What is done with the words heard. */
+private enum class HearMode(
+    @StringRes val title: Int, @StringRes val listening: Int, @StringRes val find: Int, @StringRes val none: Int,
+) {
+    Fillers(R.string.phoneFillers_title, R.string.phoneFillers_listening, R.string.phoneFillers_find, R.string.phoneFillers_none),
+    Words(R.string.phoneText_title, R.string.phoneText_listening, R.string.phoneText_find, R.string.phoneText_none),
+    Repeats(R.string.phoneRepeats_title, R.string.phoneText_listening, R.string.phoneRepeats_find, R.string.phoneRepeats_none),
+}
 
 @Composable
-private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit, byText: Boolean) {
+private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, clips: List<Clip>, fps: Double, onClose: () -> Unit, mode: HearMode) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val store = editor.models
     val models by store.state.collectAsStateWithLifecycle()
@@ -357,33 +396,43 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
         if (offered.none { it.id == ui.model && it.downloaded }) offered.firstOrNull { it.downloaded }?.let { model.chooseModel(it.id) }
     }
     val going = ui.fillers.filterIndexed { index, _ -> index !in ui.stay }
-    val review = sounding != null && ui.step == FillersStep.Review && (if (byText) ui.words else ui.fillers).isNotEmpty()
-    val stretches = if (byText) lane.cuts(goneStretches(ui.words, ui.gone), fps) else emptyList()
+    val shown = when (mode) {
+        HearMode.Fillers -> ui.fillers
+        HearMode.Words -> ui.words
+        HearMode.Repeats -> ui.repeats
+    }
+    val review = sounding != null && ui.step == FillersStep.Review && shown.isNotEmpty()
+    val retaken = ui.repeats.filterIndexed { index, _ -> index !in ui.repeatsStay }
+    val stretches = lane.cuts(
+        when (mode) {
+            HearMode.Fillers -> going.map { it.start to it.end }
+            HearMode.Words -> goneStretches(ui.words, ui.gone)
+            HearMode.Repeats -> retaken.map { ui.words[it.first].start to ui.words[it.again].start }
+        },
+        fps,
+    )
+    val count = when (mode) {
+        HearMode.Fillers -> going.size
+        HearMode.Words -> ui.gone.size
+        HearMode.Repeats -> retaken.size
+    }
+    var query by remember { mutableStateOf("") }
+    val hits = remember(query, ui.words) { if (mode == HearMode.Words) saidAt(ui.words, query) else emptyList() }
+    var hit by remember(query) { mutableIntStateOf(-1) }
     ToolPanel(
-        stringResource(if (byText) R.string.phoneText_title else R.string.phoneFillers_title),
+        stringResource(mode.title),
         onClose = onClose,
         scroll = false,
         actions = {
-            if (review && sounding != null && byText) {
+            if (review) {
                 AccentButton(
-                    stringResource(R.string.phonePauses_cut, ui.gone.size),
+                    stringResource(R.string.phonePauses_cut, count),
                     onClick = {
-                        model.cut(editor, lane, stretches, R.string.phoneText_title)
+                        model.cut(editor, lane, stretches, mode.title)
                         onClose()
                     },
                     modifier = Modifier.padding(end = Spacing.sm),
                     enabled = stretches.isNotEmpty(),
-                    height = 34.dp,
-                )
-            } else if (review && sounding != null) {
-                AccentButton(
-                    stringResource(R.string.phonePauses_cut, going.size),
-                    onClick = {
-                        model.cut(editor, lane, lane.cuts(going.map { it.start to it.end }, fps))
-                        onClose()
-                    },
-                    modifier = Modifier.padding(end = Spacing.sm),
-                    enabled = going.isNotEmpty(),
                     height = 34.dp,
                 )
             }
@@ -394,7 +443,7 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                 sounding == null -> item { PanelLabel(stringResource(R.string.phoneCaptions_noSound)) }
                 ui.step == FillersStep.Listening -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        PanelLabel(stringResource(if (byText) R.string.phoneText_listening else R.string.phoneFillers_listening))
+                        PanelLabel(stringResource(mode.listening))
                         if (ui.fraction > 0f) {
                             LinearProgressIndicator({ ui.fraction }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
                         } else {
@@ -413,7 +462,7 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                             }
                         }
                         AccentButton(
-                            stringResource(if (byText) R.string.phoneText_find else R.string.phoneFillers_find),
+                            stringResource(mode.find),
                             onClick = { model.listen(lane) },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = offered.any { it.id == ui.model && it.downloaded },
@@ -421,20 +470,37 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                         ModelPicker(offered, ui.model, models.downloads, { model.chooseModel(it.id) }, store::download)
                     }
                 }
-                byText && ui.words.isNotEmpty() -> {
+                mode == HearMode.Repeats && shown.isNotEmpty() -> {
+                    item { PanelLabel(stringResource(R.string.phoneRepeats_hint)) }
+                    itemsIndexed(ui.repeats) { index, repeat ->
+                        val at = lane.timeline(ui.words[repeat.first].start)
+                        RepeatRow(ui.words, repeat, at, stays = index in ui.repeatsStay, onStay = { model.setRepeatStay(index, it) }) {
+                            editor.scrubTo((at - 1.0).coerceAtLeast(0.0))
+                        }
+                    }
+                }
+                mode == HearMode.Words && shown.isNotEmpty() -> {
+                    item {
+                        SearchSaid(query, { query = it }, hits.size, hit) { step ->
+                            hit = if (hit < 0) (if (step > 0) 0 else hits.lastIndex) else (hit + step).mod(hits.size)
+                            editor.scrubTo(lane.timeline(ui.words[hits[hit]].start))
+                        }
+                    }
                     item {
                         PanelLabel(
                             if (ui.gone.isEmpty()) stringResource(R.string.phoneText_hint)
                             else stringResource(R.string.phoneText_summary, ui.gone.size, "%.1f".format(stretches.sumOf { (_, pauses) -> pauses.sumOf { it.length } })),
                         )
                     }
-                    items(paragraphs(ui.words), key = { it.first }) { range ->
-                        WordParagraph(ui.words, range, ui.gone, lane, model::toggleWord, model::markTo) { editor.scrubTo(it) }
+                    val length = query.split(' ').count { plainWord(it).isNotEmpty() }
+                    val lit = hits.flatMap { it until it + length }.toSet()
+                    items(paragraphs(ui.words).filter { range -> lit.isEmpty() || range.any { it in lit } }, key = { it.first }) { range ->
+                        WordParagraph(ui.words, range, ui.gone, lit, lane, model::toggleWord, model::markTo) { editor.scrubTo(it) }
                     }
                 }
-                (if (byText) ui.words else ui.fillers).isEmpty() -> item {
+                shown.isEmpty() -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        PanelLabel(stringResource(if (byText) R.string.phoneText_none else R.string.phoneFillers_none))
+                        PanelLabel(stringResource(mode.none))
                         GhostButton(stringResource(R.string.phonePauses_again), onClick = model::reset, modifier = Modifier.fillMaxWidth())
                     }
                 }
@@ -464,6 +530,81 @@ private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Cl
                 }
             }
         }
+    }
+}
+
+/** Looking for something said: the words, how many times they are, and the next and the one before. */
+@Composable
+private fun SearchSaid(query: String, onQuery: (String) -> Unit, count: Int, at: Int, onStep: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(ConcatColors.launchField).padding(start = Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            textStyle = ConcatType.label.copy(color = ConcatColors.fg),
+            cursorBrush = SolidColor(ConcatColors.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { if (count > 0) onStep(1) }),
+            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+            decorationBox = { field ->
+                Box {
+                    if (query.isEmpty()) Text(stringResource(R.string.phoneText_search), style = ConcatType.label, color = ConcatColors.fgDim)
+                    field()
+                }
+            },
+        )
+        if (query.isNotBlank()) {
+            Text(
+                if (at >= 0) "${at + 1}/$count" else "$count",
+                style = ConcatType.label,
+                color = if (count > 0) ConcatColors.fg else ConcatColors.warn,
+                modifier = Modifier.padding(horizontal = Spacing.sm),
+            )
+            IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.phoneText_previous), { onStep(-1) }, enabled = count > 0, size = 18.dp, box = 36.dp)
+            IconAction(ConcatIcons.ChevronRight, stringResource(R.string.phoneText_next), { onStep(1) }, enabled = count > 0, size = 18.dp, box = 36.dp)
+        }
+    }
+}
+
+/** One thing said twice: the first take struck out, how the second goes, and whether the first stays. */
+@Composable
+private fun RepeatRow(words: List<SaidWord>, repeat: Repeat, at: Double, stays: Boolean, onStay: (Boolean) -> Unit, onGo: () -> Unit) {
+    fun text(from: Int, to: Int) = words.subList(from, to.coerceAtMost(words.size)).joinToString(" ") { it.text }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(ConcatColors.raised).clickable(onClick = onGo)
+            .padding(start = Spacing.md, end = Spacing.sm, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Text(shortTimecode(at), style = ConcatType.timecode, color = ConcatColors.fgMuted)
+        Column(Modifier.weight(1f)) {
+            Text(
+                text(repeat.first, repeat.again),
+                style = ConcatType.label.copy(textDecoration = if (stays) null else TextDecoration.LineThrough),
+                color = if (stays) ConcatColors.fg else ConcatColors.danger,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text(repeat.again, repeat.again + repeat.same + 5) + "…",
+                style = ConcatType.label,
+                color = ConcatColors.fg,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!repeat.sure) Text(stringResource(R.string.phoneRepeats_maybe), style = ConcatType.caption, color = ConcatColors.warn)
+        }
+        Switch(
+            checked = stays,
+            onCheckedChange = onStay,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ConcatColors.onAccent, checkedTrackColor = ConcatColors.accent,
+                uncheckedThumbColor = ConcatColors.fgDim, uncheckedTrackColor = ConcatColors.launchPanel,
+            ),
+        )
     }
 }
 
@@ -517,6 +658,8 @@ private fun WordParagraph(
     words: List<SaidWord>,
     range: IntRange,
     gone: Set<Int>,
+    /** Found by the search. */
+    lit: Set<Int>,
     lane: Lane,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
@@ -550,7 +693,13 @@ private fun WordParagraph(
                     },
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(if (out) ConcatColors.danger.copy(alpha = 0.15f) else ConcatColors.raised)
+                        .background(
+                            when {
+                                out -> ConcatColors.danger.copy(alpha = 0.15f)
+                                index in lit -> ConcatColors.accent.copy(alpha = 0.3f)
+                                else -> ConcatColors.raised
+                            },
+                        )
                         .combinedClickable(onClick = { onTap(index) }, onLongClick = { onLongPress(index) })
                         .padding(horizontal = 3.dp, vertical = 2.dp),
                 )

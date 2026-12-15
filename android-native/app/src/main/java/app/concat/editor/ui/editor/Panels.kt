@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.Commands
 import app.concat.editor.api.PackageInfo
 import app.concat.editor.api.ProjectView
 import app.concat.editor.ui.components.ChoiceChip
@@ -114,6 +115,8 @@ private fun roundSpeed(value: Double) = (value * 100).toInt() / 100.0
 fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClose: () -> Unit) {
     var value by remember(clip.id) { mutableFloatStateOf(clip.volume.toFloat()) }
     ToolPanel(stringResource(R.string.phoneCommon_volume), onClose = onClose, onConfirm = onClose) {
+        // Keys win over the one volume: the slider would do nothing.
+        if (clip.volumeKeyed) PanelLabel(stringResource(R.string.phoneDuck_volumeNote))
         ValueSlider(stringResource(R.string.phoneCommon_volume), value, 0f..2f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (preset in listOf(0.0, 0.5, 1.0, 1.5, 2.0)) {
@@ -168,6 +171,7 @@ fun TextPanel(
     onSave: (content: String, size: Double, colour: String, weight: Double) -> Unit,
     onClose: () -> Unit,
     caption: Boolean = false,
+    onStyle: (MyStyle) -> Unit = {},
 ) {
     val style = existing?.text
     var content by remember(existing?.id) { mutableStateOf(style?.optString("content") ?: "") }
@@ -219,6 +223,16 @@ fun TextPanel(
                         .background(colourOf(hex))
                         .clickable { colour = hex },
                 )
+            }
+        }
+        if (existing != null) {
+            val now = MyStyles.look(Commands.textStyle("", size.toDouble(), colour, style, weight))
+            MyStylesRow(MyStyle("", now, existing.offsetX, existing.offsetY, existing.scale)) { mine ->
+                // What the panel shows is what its check mark saves.
+                size = mine.style.optDouble("fontSize", 0.07).toFloat()
+                colour = mine.style.optString("color", "#ffffff")
+                weight = mine.style.optDouble("fontWeight", 700.0)
+                onStyle(mine)
             }
         }
     }
