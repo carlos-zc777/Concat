@@ -113,9 +113,13 @@ if [ "$n" -gt 0 ]; then
   for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
   shot 1 texto-3; words
   tap "Buscar algo que se dice"; sleep 2; adb shell input text libro; sleep 1; adb shell input keyevent KEYCODE_ENTER; shot 2 texto-buscar; words
-  keys_away
+  tap Cerrar; sleep 2; tool "Por texto"; sleep 3
   tap "[Ll]ibro[,.]?"; hold "¿?[Cc]u[aá]ndo"; shot 2 texto-4
   tap "Quitar [0-9]+"; shot 6 texto-5; words
+  # A sentence said twice: undone back to where both takes are, then the first cut.
+  for _ in 1 2 3; do tap Deshacer; sleep 2; done
+  tool Repeticiones; sleep 2; tap "Buscar repeticiones"; shot 8 repeticiones-2; words
+  tap "Quitar [0-9]+"; shot 6 repeticiones-3; words
   # One sound pointed at with the playhead, at the very start.
   tool "Quitar aquí"; shot 6 quitar-aqui; words
   # Silences again, on a lane in pieces: every one of them heard.
@@ -245,7 +249,7 @@ enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 10
 tap IA; shot 3 agentes-lista
-list="OpenCode"; [ "$api" -ge 33 ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Grok"
+list="OpenCode"; [ "$api" -ge 33 ] && [ "${GITHUB_REF_NAME:-main}" = main ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Grok"
 IFS='|' read -ra wanted <<< "$list"
 for agent in "${wanted[@]}"; do
   began=$(date +%s); at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
