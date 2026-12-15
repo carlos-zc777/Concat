@@ -301,6 +301,12 @@ class ConcatApi(val engine: EngineBridge) {
         (request(method("fillers.find").put("path", path).put("clipId", clipId).put("model", model).put("language", language)) as JSONObject)
             .getString("job")
 
+    /** The one sound at or just before [at] seconds into [clipId]'s own sound, and where to cut it; none where nothing is said there. */
+    suspend fun soundAround(path: String, clipId: String, at: Double): SoundAt? {
+        val reply = request(method("sound.around").put("path", path).put("clipId", clipId).put("at", at)) as JSONObject
+        return if (reply.optBoolean("found")) SoundAt(reply.getDouble("start"), reply.getDouble("end"), reply.optBoolean("clean")) else null
+    }
+
     private fun method(name: String) = JSONObject().put("method", name)
 
     private companion object {

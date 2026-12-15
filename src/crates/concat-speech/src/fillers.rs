@@ -273,6 +273,93 @@ pub(crate) fn find(words: &[Word], levels: &[f32], voice: f32, lexicon: &Lexicon
     found
 }
 
+/// One word heard, and the stretch of sound that is its own, in seconds
+/// from the start of what was heard: from the quietest moment between it
+/// and the word before to the quietest before the next. One after another
+/// they cover the whole sound, so cutting a run of them cuts nothing else,
+/// and a pause between two kept words keeps half of itself on each side.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    /// Where its stretch starts.
+    pub start: f64,
+    /// Where its stretch ends.
+    pub end: f64,
+    /// The word, with the punctuation after it.
+    pub text: String,
+}
+
+/// The stretches of `words`, whose times are DTW's moments, in the sound
+/// `levels` was made of.
+pub(crate) fn said(words: &[Word], levels: &[f32]) -> Vec<Said> {
+    let frame = |seconds: f64| ((seconds.max(0.0) * FRAMES) as usize).min(levels.len());
+    let mut edges = vec![0];
+    for pair in words.windows(2) {
+        let from = frame(pair[0].end);
+        let to = frame(pair[1].start).max(from);
+        let at = if to > from { quietest(levels, from, to) } else { from };
+        let last = edges.last().copied().unwrap_or(0);
+        edges.push(at.clamp(last, levels.len()));
+    }
+    let last = edges.last().copied().unwrap_or(0);
+    edges.push(levels.len().max(last));
+    words
+        .iter()
+        .zip(edges.windows(2))
+        .map(|(word, edge)| Said {
+            start: edge[0] as f64 / FRAMES,
+            end: edge[1] as f64 / FRAMES,
+            text: word.text.trim().to_owned(),
+        })
+        .collect()
+}
+
+/// The quietest single frame of `levels` in `[from, to]`.
+fn lowest(levels: &[f32], from: usize, to: usize) -> usize {
+    (from..=to.min(levels.len().saturating_sub(1)))
+        .min_by(|&a, &b| levels[a].total_cmp(&levels[b]))
+        .unwrap_or(from)
+}
+
+/// The one sound at or just before frame `at` - a filler the search did
+/// not hear, pointed at by hand - as frames to cut from and to, and whether
+/// the sound dips on both sides. None where nothing is said near it.
+///
+/// It is looked for 0.3 s back and 0.2 s on: a sound is stopped on just
+/// after it is heard. It ends each side where it falls [`DIP`] under its
+/// loudest, or at the quietest 0.4 s out when it runs into a word.
+pub(crate) fn around(levels: &[f32], at: usize) -> Option<(usize, usize, bool)> {
+    const BACK: usize = 30;
+    const AHEAD: usize = 20;
+    const REACH: usize = 80;
+    let last = levels.len().checked_sub(1)?;
+    let at = at.min(last);
+    let loudest = levels.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let peak = (at.saturating_sub(BACK)..=(at + AHEAD).min(last))
+        .max_by(|&a, &b| levels[a].total_cmp(&levels[b]))?;
+    // Silence, or breath under talk that is far louder.
+    if levels[peak] < -55.0 || levels[peak] < loudest - 30.0 {
+        return None;
+    }
+    let bar = levels[peak] - DIP;
+    let mut from = peak;
+    while from > 0 && peak - from < REACH && levels[from] > bar {
+        from -= 1;
+    }
+    let starts = levels[from] <= bar || from == 0;
+    if !starts {
+        from = lowest(levels, peak.saturating_sub(REACH / 2), peak);
+    }
+    let mut to = peak;
+    while to < last && to - peak < REACH && levels[to] > bar {
+        to += 1;
+    }
+    let ends = levels[to] <= bar || to == last;
+    if !ends {
+        to = lowest(levels, peak, peak + REACH / 2);
+    }
+    (to >= from + 4).then_some((from, to, starts && ends))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,5 +429,27 @@ mod tests {
         let found = find(&words, &levels, -20.0, &SPANISH);
         assert!(found[0].maybe && found[0].clean, "{found:?}");
         assert!((found[0].start - 0.89).abs() < 0.02 && (found[0].end - 1.30).abs() < 0.02, "{found:?}");
+    }
+
+    #[test]
+    fn said_words_cover_the_sound_end_to_end() {
+        let levels = talk(300, &[(10, 60), (90, 125), (160, 290)]);
+        let words = [word("bueno,", 0.3), word("eh,", 1.0), word("vamos", 2.0)];
+        let said = said(&words, &levels);
+        assert_eq!(said.len(), 3);
+        assert_eq!(said[0].start, 0.0);
+        assert_eq!(said[2].end, 3.0);
+        assert!(said[0].end > 0.6 && said[0].end < 0.9, "{said:?}");
+        assert!(said[1].end > 1.25 && said[1].end < 1.6, "{said:?}");
+        assert!(said.windows(2).all(|pair| pair[0].end == pair[1].start));
+    }
+
+    #[test]
+    fn a_sound_pointed_at_is_cut_at_its_dips() {
+        let levels = talk(300, &[(0, 60), (90, 125), (160, 300)]);
+        // Stopped just after hearing it.
+        let (from, to, clean) = around(&levels, 135).expect("a sound");
+        assert!(clean && (88..=90).contains(&from) && (125..=126).contains(&to), "{from} {to}");
+        assert!(around(&talk(300, &[(0, 50)]), 200).is_none());
     }
 }

@@ -602,6 +602,36 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** The clip under the playhead on [trackId], selected: the Edit tool. */
+    /**
+     * Cuts the one sound at the playhead out of the clip under it - the
+     * selected one, or else the one on [trackId] - in one undo step: a
+     * filler the search let through. The playhead stays where it was cut.
+     */
+    fun cutSoundHere(trackId: String?) {
+        val view = _ui.value.view ?: return
+        val at = _ui.value.position
+        val clip = view.clip(_ui.value.selected)?.takeIf { it.kind.hasSound && at >= it.start && at <= it.end }
+            ?: view.clips.firstOrNull { it.kind.hasSound && (trackId == null || it.trackId == trackId) && at >= it.start && at < it.end }
+        if (clip == null || clip.speed <= 0.0) {
+            say(t(R.string.phoneFillers_hereNothing))
+            return
+        }
+        change(t(R.string.phoneFillers_here)) {
+            val sound = api.soundAround(path, clip.id, (at - clip.start) * clip.speed)
+            val cuts = sound?.let { soundCuts(listOf(it.start to it.end), clip, view.fps) }.orEmpty()
+            if (sound == null || cuts.isEmpty()) {
+                say(t(R.string.phoneFillers_hereNothing))
+                return@change null
+            }
+            val done = apply(cutPauses(clip, cuts))
+            if (!sound.clean) say(t(R.string.phoneFillers_hereJoined))
+            val there = cuts.first().start
+            _ui.update { it.copy(position = there) }
+            seeks.trySend(there)
+            done
+        }
+    }
+
     fun selectAtPlayhead(trackId: String?) {
         val view = _ui.value.view ?: return
         val at = _ui.value.position

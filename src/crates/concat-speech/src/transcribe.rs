@@ -1460,7 +1460,7 @@ impl Transcriber {
         dirs: &AppDirs,
         request: &TranscribeRequest,
         mut progress: impl FnMut(JobStage),
-    ) -> Result<Vec<crate::fillers::Filler>, Halt> {
+    ) -> Result<(Vec<crate::fillers::Filler>, Vec<crate::fillers::Said>), Halt> {
         use crate::fillers;
         /// The longest sound whisper is given at once, in seconds: one of
         /// its windows, so the line it is shown first stands before all of
@@ -1515,7 +1515,7 @@ impl Transcriber {
             Recipe::SHIPPED,
         );
         if reel.samples.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
 
         // A context of its own: the one kept for captions does not time its
@@ -1613,19 +1613,16 @@ impl Transcriber {
             }));
             from = to;
         }
-        let found = fillers::find(
-            &words,
-            &fillers::levels(&samples),
-            fillers::voice_level(&heard),
-            lexicon,
-        );
+        let levels = fillers::levels(&samples);
+        let found = fillers::find(&words, &levels, fillers::voice_level(&heard), lexicon);
+        let said = fillers::said(&words, &levels);
         log::info!(
             "fillers: {} of {} word(s) heard, {} clean to cut",
             found.len(),
             words.len(),
             found.iter().filter(|filler| filler.clean).count(),
         );
-        Ok(found)
+        Ok((found, said))
     }
 
     /// Asks the running transcription to stop at its next check.
@@ -1639,6 +1636,40 @@ impl Transcriber {
     pub fn is_busy(&self) -> bool {
         self.gate.is_busy()
     }
+}
+
+/// The one sound at or just before `at` seconds into `window` seconds of a
+/// file's sound from `start`, pointed at by hand: where to cut it from and
+/// to, in seconds into the window, and whether the sound dips on both
+/// sides. None where nothing is said near it. See [`crate::fillers`].
+pub fn sound_around(
+    path: &str,
+    stream: Option<u32>,
+    start: f64,
+    window: f64,
+    at: f64,
+) -> Result<Option<(f64, f64, bool)>, String> {
+    /// Heard each side of `at`, enough for a filler and the quiet round it.
+    const SIDE: f64 = 1.5;
+    if window.is_nan() || window <= 0.0 || !at.is_finite() {
+        return Ok(None);
+    }
+    let at = at.clamp(0.0, window);
+    let from = (at - SIDE).max(0.0);
+    let to = (at + SIDE).min(window);
+    if to - from < 0.05 {
+        return Ok(None);
+    }
+    let samples = read_16k(path, start + from, Some(to - from), stream)?;
+    let levels = crate::fillers::levels(&samples);
+    let found = crate::fillers::around(&levels, ((at - from) * 100.0) as usize);
+    Ok(found.map(|(cut_from, cut_to, clean)| {
+        (
+            from + cut_from as f64 / 100.0,
+            (from + cut_to as f64 / 100.0).min(window),
+            clean,
+        )
+    }))
 }
 
 /// `path`'s sound from `start` for `window` seconds (to its end with

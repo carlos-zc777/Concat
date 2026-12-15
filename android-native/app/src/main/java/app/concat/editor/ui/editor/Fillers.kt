@@ -4,14 +4,19 @@ package app.concat.editor.ui.editor
 
 import android.app.Application
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,7 +32,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -70,6 +77,13 @@ data class Filler(
     val clean: Boolean,
 )
 
+/** One word heard (`fillers.done` `words`) and the stretch of sound that is its own, in seconds into the clip's own sound. */
+data class SaidWord(
+    val start: Double, val end: Double, val text: String,
+    /** One of the fillers found. */
+    val filler: Boolean,
+)
+
 /** The models that time their words well enough to cut by: the one that heard most fillers on a real phone first. */
 private val FILLER_MODELS = listOf("small", "base")
 
@@ -81,12 +95,15 @@ private val FILLER_LANGUAGES = listOf("es" to R.string.speech_spanish, "en" to R
  * frames inside the filler. Two with less than three frames between them are
  * cut as one: what would be left is a flicker.
  */
-fun fillerCuts(fillers: List<Filler>, clip: Clip, fps: Double): List<Pause> {
+fun fillerCuts(fillers: List<Filler>, clip: Clip, fps: Double): List<Pause> = soundCuts(fillers.map { it.start to it.end }, clip, fps)
+
+/** [fillerCuts] for any stretches of the clip's own sound, in seconds into it. */
+fun soundCuts(stretches: List<Pair<Double, Double>>, clip: Clip, fps: Double): List<Pause> {
     if (clip.speed <= 0.0) return emptyList()
     val out = ArrayList<Pause>()
-    for (filler in fillers.sortedBy { it.start }) {
-        val from = (clip.start + filler.start / clip.speed).coerceIn(clip.start, clip.end)
-        val to = (clip.start + filler.end / clip.speed).coerceIn(clip.start, clip.end)
+    for ((start, end) in stretches.sortedBy { it.first }) {
+        val from = (clip.start + start / clip.speed).coerceIn(clip.start, clip.end)
+        val to = (clip.start + end / clip.speed).coerceIn(clip.start, clip.end)
         val head = if (from - clip.start < 2.0 / fps) clip.start else ceil(from * fps - 1e-6) / fps
         val tail = if (clip.end - to < 2.0 / fps) clip.end else floor(to * fps + 1e-6) / fps
         val last = out.lastOrNull()
@@ -111,8 +128,42 @@ data class FillersUi(
     val fillers: List<Filler> = emptyList(),
     /** Which of [fillers] stay in the video, by index. */
     val stay: Set<Int> = emptySet(),
+    /** Every word heard, for cutting by the text. */
+    val words: List<SaidWord> = emptyList(),
+    /** Which of [words] go, by index. */
+    val gone: Set<Int> = emptySet(),
+    /** The word last tapped: a long press marks everything from it. */
+    val anchor: Int? = null,
     val error: String? = null,
 )
+
+/** The stretches the [gone] words of [words] take, a run of neighbours as one. */
+fun goneStretches(words: List<SaidWord>, gone: Set<Int>): List<Pair<Double, Double>> {
+    val out = ArrayList<Pair<Double, Double>>()
+    var last = -2
+    for (index in gone.sorted()) {
+        val word = words.getOrNull(index) ?: continue
+        if (index == last + 1 && out.isNotEmpty()) out[out.lastIndex] = out.last().first to word.end
+        else out += word.start to word.end
+        last = index
+    }
+    return out
+}
+
+/** [words] in paragraphs, by index: one ends after a sentence of eight words or more, or at forty. */
+private fun paragraphs(words: List<SaidWord>): List<IntRange> {
+    val out = ArrayList<IntRange>()
+    var from = 0
+    for (index in words.indices) {
+        val length = index - from + 1
+        val sentence = words[index].text.trimEnd().lastOrNull()?.let { it in ".?!…" } == true
+        if ((sentence && length >= 8) || length >= 40 || index == words.lastIndex) {
+            out += from..index
+            from = index + 1
+        }
+    }
+    return out
+}
 
 /** Finding one project's filler words: `fillers.find` as a job, its answer looked over, then cut through the editor. */
 class FillersViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
@@ -143,7 +194,12 @@ class FillersViewModel(application: Application, private val path: String) : And
                 // What is surely a filler goes; a word that may be one, or one
                 // that runs into its neighbour, stays until a person says so.
                 val stay = found.indices.filter { found[it].maybe || !found[it].clean }.toSet()
-                _ui.update { it.copy(step = FillersStep.Review, fillers = found, stay = stay) }
+                val words = event.optJSONArray("words")?.objects()?.map { word ->
+                    val start = word.optDouble("start")
+                    val end = word.optDouble("end")
+                    SaidWord(start, end, word.optString("text"), found.any { it.start < end && it.end > start && it.text.isNotEmpty() && word.optString("text").contains(it.text, ignoreCase = true) })
+                }.orEmpty()
+                _ui.update { it.copy(step = FillersStep.Review, fillers = found, stay = stay, words = words, gone = emptySet(), anchor = null) }
             }
             "fillers.failed" -> {
                 tracker.stop()
@@ -209,16 +265,37 @@ class FillersViewModel(application: Application, private val path: String) : And
         ui.copy(stay = if (stay) ui.stay + maybes else ui.stay - maybes)
     }
 
-    fun cut(editor: EditorViewModel, clip: Clip, cuts: List<Pause>) {
+    /** One word in or out of what goes; it becomes where a long press marks from. */
+    fun toggleWord(index: Int) = _ui.update { ui ->
+        ui.copy(gone = if (index in ui.gone) ui.gone - index else ui.gone + index, anchor = index)
+    }
+
+    /** Every word from the one last tapped to [index], set as that one is: a whole sentence in two touches. */
+    fun markTo(index: Int) = _ui.update { ui ->
+        val anchor = ui.anchor ?: return@update ui.copy(gone = ui.gone + index, anchor = index)
+        val range = minOf(anchor, index)..maxOf(anchor, index)
+        ui.copy(gone = if (anchor in ui.gone) ui.gone + range else ui.gone - range.toSet(), anchor = index)
+    }
+
+    fun cut(editor: EditorViewModel, clip: Clip, cuts: List<Pause>, @StringRes label: Int = R.string.phoneFillers_title) {
         if (cuts.isEmpty()) return
-        editor.edit(t(R.string.phoneFillers_title)) { api.apply(path, cutPauses(clip, cuts)) }
+        editor.edit(t(label)) { api.apply(path, cutPauses(clip, cuts)) }
         reset()
     }
 }
 
 /** The filler words of the selected clip: heard when asked, then looked over one by one and cut. */
 @Composable
-fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit) {
+fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit) =
+    HearPanel(model, editor, clip, fps, onClose, byText = false)
+
+/** Everything said in the selected clip, written out: words tapped away are cut from the video. Heard as [FillersPanel] hears. */
+@Composable
+fun TextPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit) =
+    HearPanel(model, editor, clip, fps, onClose, byText = true)
+
+@Composable
+private fun HearPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, fps: Double, onClose: () -> Unit, byText: Boolean) {
     val ui by model.ui.collectAsStateWithLifecycle()
     val store = editor.models
     val models by store.state.collectAsStateWithLifecycle()
@@ -230,13 +307,25 @@ fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, 
         if (offered.none { it.id == ui.model && it.downloaded }) offered.firstOrNull { it.downloaded }?.let { model.chooseModel(it.id) }
     }
     val going = ui.fillers.filterIndexed { index, _ -> index !in ui.stay }
-    val review = sounding != null && ui.step == FillersStep.Review && ui.fillers.isNotEmpty()
+    val review = sounding != null && ui.step == FillersStep.Review && (if (byText) ui.words else ui.fillers).isNotEmpty()
+    val stretches = if (byText && sounding != null) soundCuts(goneStretches(ui.words, ui.gone), sounding, fps) else emptyList()
     ToolPanel(
-        stringResource(R.string.phoneFillers_title),
+        stringResource(if (byText) R.string.phoneText_title else R.string.phoneFillers_title),
         onClose = onClose,
         scroll = false,
         actions = {
-            if (review && sounding != null) {
+            if (review && sounding != null && byText) {
+                AccentButton(
+                    stringResource(R.string.phonePauses_cut, ui.gone.size),
+                    onClick = {
+                        model.cut(editor, sounding, stretches, R.string.phoneText_title)
+                        onClose()
+                    },
+                    modifier = Modifier.padding(end = Spacing.sm),
+                    enabled = stretches.isNotEmpty(),
+                    height = 34.dp,
+                )
+            } else if (review && sounding != null) {
                 AccentButton(
                     stringResource(R.string.phonePauses_cut, going.size),
                     onClick = {
@@ -255,7 +344,7 @@ fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, 
                 sounding == null -> item { PanelLabel(stringResource(R.string.phoneCaptions_noSound)) }
                 ui.step == FillersStep.Listening -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        PanelLabel(stringResource(R.string.phoneFillers_listening))
+                        PanelLabel(stringResource(if (byText) R.string.phoneText_listening else R.string.phoneFillers_listening))
                         if (ui.fraction > 0f) {
                             LinearProgressIndicator({ ui.fraction }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
                         } else {
@@ -274,7 +363,7 @@ fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, 
                             }
                         }
                         AccentButton(
-                            stringResource(R.string.phoneFillers_find),
+                            stringResource(if (byText) R.string.phoneText_find else R.string.phoneFillers_find),
                             onClick = { model.listen(sounding) },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = offered.any { it.id == ui.model && it.downloaded },
@@ -282,14 +371,26 @@ fun FillersPanel(model: FillersViewModel, editor: EditorViewModel, clip: Clip?, 
                         ModelPicker(offered, ui.model, models.downloads, { model.chooseModel(it.id) }, store::download)
                     }
                 }
-                ui.fillers.isEmpty() -> item {
+                byText && ui.words.isNotEmpty() -> {
+                    item {
+                        PanelLabel(
+                            if (ui.gone.isEmpty()) stringResource(R.string.phoneText_hint)
+                            else stringResource(R.string.phoneText_summary, ui.gone.size, "%.1f".format(stretches.sumOf { it.length })),
+                        )
+                    }
+                    items(paragraphs(ui.words), key = { it.first }) { range ->
+                        WordParagraph(ui.words, range, ui.gone, sounding, model::toggleWord, model::markTo) { editor.scrubTo(it) }
+                    }
+                }
+                (if (byText) ui.words else ui.fillers).isEmpty() -> item {
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        PanelLabel(stringResource(R.string.phoneFillers_none))
+                        PanelLabel(stringResource(if (byText) R.string.phoneText_none else R.string.phoneFillers_none))
                         GhostButton(stringResource(R.string.phonePauses_again), onClick = model::reset, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 else -> {
                     item { PanelLabel(stringResource(R.string.phoneFillers_hint)) }
+                    item { PanelLabel(stringResource(R.string.phoneFillers_hereHint)) }
                     val maybes = ui.fillers.indices.filter { ui.fillers[it].maybe }
                     if (maybes.isNotEmpty()) {
                         item {
@@ -356,5 +457,54 @@ private fun FillerRow(filler: Filler, at: Double, stays: Boolean, onStay: (Boole
                 uncheckedThumbColor = ConcatColors.fgDim, uncheckedTrackColor = ConcatColors.launchPanel,
             ),
         )
+    }
+}
+
+/** One paragraph of what was said: its time, which takes the playhead there, and its words, each tapped in or out. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun WordParagraph(
+    words: List<SaidWord>,
+    range: IntRange,
+    gone: Set<Int>,
+    clip: Clip,
+    onTap: (Int) -> Unit,
+    onLongPress: (Int) -> Unit,
+    onGo: (Double) -> Unit,
+) {
+    val at = clip.start + words[range.first].start / clip.speed
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).background(ConcatColors.raised).padding(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            shortTimecode(at),
+            style = ConcatType.timecode,
+            color = ConcatColors.accent,
+            modifier = Modifier.clip(RoundedCornerShape(Radii.md)).clickable { onGo(at) }.padding(horizontal = 4.dp, vertical = 2.dp),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (index in range) {
+                val word = words[index]
+                val out = index in gone
+                Text(
+                    word.text,
+                    style = ConcatType.label.copy(
+                        textDecoration = if (out) TextDecoration.LineThrough else null,
+                        fontStyle = if (word.filler) FontStyle.Italic else null,
+                    ),
+                    color = when {
+                        out -> ConcatColors.danger
+                        word.filler -> ConcatColors.fgMuted
+                        else -> ConcatColors.fg
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (out) ConcatColors.danger.copy(alpha = 0.15f) else ConcatColors.raised)
+                        .combinedClickable(onClick = { onTap(index) }, onLongClick = { onLongPress(index) })
+                        .padding(horizontal = 3.dp, vertical = 2.dp),
+                )
+            }
+        }
     }
 }

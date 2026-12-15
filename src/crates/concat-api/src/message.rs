@@ -514,6 +514,18 @@ pub enum Request {
         /// The language spoken: "es" or "en".
         language: String,
     },
+    /// The one sound at or just before a moment of a clip - a filler the
+    /// search let through, pointed at with the playhead - and where to cut
+    /// it. Answers at once; the clip is not touched.
+    #[serde(rename = "sound.around")]
+    SoundAround {
+        /// The project folder.
+        path: String,
+        /// The video or sound clip.
+        clip_id: String,
+        /// Seconds into the clip's own sound.
+        at: f64,
+    },
     /// Points a clip at the reversed copy [`Event::ReverseDone`] named, its
     /// in-point at the copy's start: one undo step. Refused when the clip
     /// has moved on its file since the reverse began - the copy then covers
@@ -831,6 +843,8 @@ pub enum Reply {
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+    /// [`Request::SoundAround`].
+    Sound(SoundAt),
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before
@@ -1030,6 +1044,37 @@ pub struct FillerInfo {
     pub maybe: bool,
     /// The sound dips on both sides of it. One that is not clean runs into
     /// a neighbour, and cutting it may take some of that word.
+    pub clean: bool,
+}
+
+/// One word heard in a clip and the stretch of sound that is its own, in
+/// seconds into the clip's own sound. Each word's stretch ends where the
+/// next one's starts, so a run of them cut takes nothing else with it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaidWordInfo {
+    /// Where its stretch starts.
+    pub start: f64,
+    /// Where its stretch ends.
+    pub end: f64,
+    /// The word, with the punctuation after it.
+    pub text: String,
+}
+
+/// The one sound found where [`Request::SoundAround`] pointed, in seconds
+/// into the clip's own sound.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundAt {
+    /// Whether anything is said there; the rest is zero when not.
+    pub found: bool,
+    /// Where to cut it from.
+    pub start: f64,
+    /// Where to cut it to.
+    pub end: f64,
+    /// The sound dips on both sides, so the cut takes nothing else.
     pub clean: bool,
 }
 
@@ -1636,6 +1681,9 @@ pub enum Event {
         clip_id: String,
         /// The fillers, in order; empty when there are none.
         fillers: Vec<FillerInfo>,
+        /// Every word heard, in order, each with the stretch of sound that
+        /// is its own: what editing by the text cuts.
+        words: Vec<SaidWordInfo>,
     },
     /// A clip's filler words were not found. The job is over.
     #[serde(rename = "fillers.failed")]

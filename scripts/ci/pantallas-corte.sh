@@ -6,15 +6,17 @@ set -uo pipefail
 out=${1:?}; package=app.corte.editor; files=/sdcard/Android/data/$package/files
 mkdir -p "$out"
 shot() { sleep "$1"; adb exec-out screencap -p > "$out/$2.png" || true; }
-# Taps the first thing on screen whose text or description is $1.
-tap() {
+# The middle of the first thing on screen whose text or description is $1.
+spot() {
   adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-  local at
-  at=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 \
-    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}')
-  if [ -n "$at" ]; then adb shell input tap $at; else echo "not on screen: $1"; fi
+  adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E "(text|content-desc)=\"$1\"" | head -1 \
+    | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}'
 }
+# Taps it.
+tap() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input tap $at; else echo "not on screen: $1"; fi; }
+# Holds a finger on it.
+hold() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input swipe $at $at 900; else echo "not on screen: $1"; fi; }
 # The emulator's own apps stall now and then, and their dialog covers ours.
 adb shell settings put global hide_error_dialogs 1
 # A clip of somebody talking with pauses of 1, 1.5 and 2 seconds, in place of
@@ -83,6 +85,15 @@ if [ "$n" -gt 0 ]; then
   shot 1 muletillas-4; words
   tap "Desactivar todos los .*"; shot 2 muletillas-5
   tap "Quitar [0-9]+"; shot 6 muletillas-6; words
+  # By the text: two words tapped away, then a whole stretch between two.
+  tap "Por texto"; shot 3 texto-1
+  tap "Escribir lo que se dice"; shot 3 texto-2
+  for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
+  shot 1 texto-3; words
+  tap "[Ll]ibro[,.]?"; hold "[Cc]uando[,.]?"; shot 2 texto-4
+  tap "Quitar [0-9]+"; shot 6 texto-5; words
+  # One sound pointed at with the playhead, at the very start.
+  tap "Quitar aquí"; shot 6 quitar-aqui; words
   adb logcat -d | grep -E "fillers:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
   adb shell input keyevent KEYCODE_HOME; sleep 3
 fi

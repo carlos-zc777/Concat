@@ -62,8 +62,8 @@ pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, FillerInfo, JobState, JobStatus, ModelInfo,
-    ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView,
-    ShapeCard, SpeechSpan, Started, VersionInfo, VoiceItem, Written,
+    ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SaidWordInfo,
+    SettingsView, ShapeCard, SoundAt, SpeechSpan, Started, VersionInfo, VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -641,6 +641,9 @@ impl Api {
             } => Ok(Reply::Started(
                 self.find_fillers(&path, &clip_id, model, language)?,
             )),
+            Request::SoundAround { path, clip_id, at } => {
+                Ok(Reply::Sound(self.sound_around(&path, &clip_id, at)?))
+            }
             Request::PausesFind { path, clip_id } => {
                 Ok(Reply::Started(self.find_pauses(&path, &clip_id)?))
             }
@@ -1352,7 +1355,7 @@ impl Api {
             };
             let found = transcriber.fillers(&dirs, &request, said);
             match found {
-                Ok(fillers) => Event::FillersDone {
+                Ok((fillers, words)) => Event::FillersDone {
                     job,
                     path: project_path,
                     clip_id,
@@ -1368,6 +1371,14 @@ impl Api {
                             clean: filler.clean,
                         })
                         .collect(),
+                    words: words
+                        .into_iter()
+                        .map(|word| SaidWordInfo {
+                            start: word.start,
+                            end: word.end,
+                            text: word.text,
+                        })
+                        .collect(),
                 },
                 Err(halt) => Event::FillersFailed {
                     job,
@@ -1375,6 +1386,41 @@ impl Api {
                     error: halt_error(halt, "The search was cancelled"),
                 },
             }
+        })
+    }
+
+    /// [`Request::SoundAround`]: a few seconds of the clip's sound read
+    /// round the moment, at once.
+    fn sound_around(&mut self, path: &str, clip_id: &str, at: f64) -> Result<SoundAt, ApiError> {
+        let (file, stream, start, window) = {
+            let session = self.session(path)?;
+            let clip = facts(&session.document(), clip_id)?;
+            let media = clip
+                .media
+                .as_ref()
+                .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
+            (
+                media.path.clone(),
+                clip.stream,
+                clip.source_start,
+                clip.duration * clip.speed,
+            )
+        };
+        let found = concat_speech::transcribe::sound_around(&file, stream, start, window, at)
+            .map_err(ApiError::invalid)?;
+        Ok(match found {
+            Some((start, end, clean)) => SoundAt {
+                found: true,
+                start,
+                end,
+                clean,
+            },
+            None => SoundAt {
+                found: false,
+                start: 0.0,
+                end: 0.0,
+                clean: false,
+            },
         })
     }
 

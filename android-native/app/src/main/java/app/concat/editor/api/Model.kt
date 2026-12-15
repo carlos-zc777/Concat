@@ -465,3 +465,6 @@ data class ClipBounds(val width: Double, val height: Double, val offsetX: Double
 data class ShapeCard(val id: String, val style: JSONObject)
 
 fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+
+/** A sound pointed at by hand (`sound.around`), in seconds into its clip's own sound; [clean] when it dips on both sides. */
+data class SoundAt(val start: Double, val end: Double, val clean: Boolean)
