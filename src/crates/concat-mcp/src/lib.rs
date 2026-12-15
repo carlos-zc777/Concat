@@ -19,6 +19,7 @@
 
 pub mod backend;
 mod hear;
+mod pauses;
 pub mod protocol;
 pub mod schema;
 pub mod summary;

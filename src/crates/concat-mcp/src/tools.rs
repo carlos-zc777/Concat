@@ -81,6 +81,10 @@ pub enum Action {
     PreviewFrame,
     /// What is said on a lane, as [`crate::hear`].
     Hear,
+    /// Where nobody speaks on a lane, as [`crate::pauses`].
+    Pauses,
+    /// Stretches of a lane cut out, as [`crate::pauses`].
+    LaneCut,
 }
 
 /// How a reply is shown to the agent.
@@ -506,6 +510,24 @@ pub fn catalogue() -> Vec<Tool> {
             action: Action::Hear,
         },
         Tool {
+            name: "pauses_find",
+            title: "Find the silences",
+            description: "Where nobody speaks on a lane: each silence as [start, end] in seconds on the timeline, found by a voice detector in the sound itself, a margin left beside the words. Use this for silences and dead air, never the gaps between `speech_hear`'s words, which hide them. Needs no model and no language. If it answers `state: running`, call it again with the `job` it gave. Changes nothing: give the silences to take out to `lane_cut`.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Pauses,
+        },
+        Tool {
+            name: "lane_cut",
+            title: "Cut stretches out",
+            description: "Takes stretches of time out of one lane and closes the gaps, all in one undoable step: silences from `pauses_find`, or filler words and repeated takes from `speech_hear`. Give every range at once, at the times they have now; the tool works out how they shift. On the main lane the other lanes follow while the timeline's linkage is on (`timeline_linkage`). Times read before it no longer hold: read or hear again before another cut, and place captions after it.",
+            read_only: false,
+            destructive: true,
+            idempotent: false,
+            action: Action::LaneCut,
+        },
+        Tool {
             name: "export_wait",
             title: "Wait for an export",
             description: "Waits for an export job to end, up to `timeoutSeconds` (60 by default, 600 at most), reporting progress as it goes, and returns its status as `export_status` does. If it is still running when the time is up, call it again.",
@@ -679,6 +701,8 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         }
         Action::PreviewFrame => schemas.method("preview.frame"),
         Action::Hear => Some(crate::hear::schema()),
+        Action::Pauses => Some(crate::pauses::find_schema()),
+        Action::LaneCut => Some(crate::pauses::cut_schema()),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -790,6 +814,12 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
         Action::PreviewFrame => preview(arguments, backend),
         Action::Hear => crate::hear::hear(&arguments, backend).map(Outcome::json),
+        Action::Pauses => crate::pauses::find(&arguments, backend).map(Outcome::json),
+        Action::LaneCut => {
+            let request = crate::pauses::cut(&arguments, backend)?;
+            let result = backend.call(request)?;
+            Ok(Outcome::json(summary::view(&result)))
+        }
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
             Ok(Outcome::json(summary::view(&result)))
@@ -1165,6 +1195,11 @@ mod tests {
                 "speech_hear",
                 json!({ "path": "/tmp/Cut", "language": "es", "trackId": "t1" }),
             ),
+            ("pauses_find", json!({ "path": "/tmp/Cut", "longerThan": 0.5 })),
+            (
+                "lane_cut",
+                json!({ "path": "/tmp/Cut", "trackId": "t1", "ranges": [[1.0, 2.0]] }),
+            ),
             ("export_wait", json!({ "job": "j1", "timeoutSeconds": 5 })),
             ("export_cancel", json!({ "job": "j1" })),
             (
@@ -1227,7 +1262,9 @@ mod tests {
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
                 Action::Mask => mask(sample.clone()),
                 // Composed of several; the first reads the project.
-                Action::Hear => request("project.get", json!({ "path": sample["path"] })),
+                Action::Hear | Action::Pauses | Action::LaneCut => {
+                    request("project.get", json!({ "path": sample["path"] }))
+                }
             };
             let built = built.unwrap_or_else(|error| panic!("{name}: {error}"));
             // Back again: the request as the API writes it fits the API's

@@ -31,10 +31,10 @@ const REMEMBERED: usize = 8;
 
 /// One clip of the lane, as it was when it was heard.
 #[derive(Clone, Debug, PartialEq)]
-struct Piece {
-    start: f64,
-    duration: f64,
-    speed: f64,
+pub(crate) struct Piece {
+    pub(crate) start: f64,
+    pub(crate) duration: f64,
+    pub(crate) speed: f64,
 }
 
 /// The lanes being heard, by job: a lane edited meanwhile does not move the
@@ -169,7 +169,7 @@ fn start(
 
 /// The clips with sound on `track`, or on the lane with the most of it, in
 /// order: their ids, and where each lies.
-fn lane(view: &Value, track: Option<&str>) -> Result<(Vec<String>, Vec<Piece>), ApiError> {
+pub(crate) fn lane(view: &Value, track: Option<&str>) -> Result<(Vec<String>, Vec<Piece>), ApiError> {
     let sounding = |clip: &&Value| {
         // A summary says a media item has sound, and is silent when not.
         let heard = || {

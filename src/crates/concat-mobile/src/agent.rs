@@ -63,7 +63,10 @@ impl Ended {
         use concat_api::Event;
         if !matches!(
             event,
-            Event::FillersDone { .. } | Event::FillersFailed { .. }
+            Event::FillersDone { .. }
+                | Event::FillersFailed { .. }
+                | Event::PausesDone { .. }
+                | Event::PausesFailed { .. }
         ) {
             return;
         }

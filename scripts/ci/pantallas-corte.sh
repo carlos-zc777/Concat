@@ -180,6 +180,26 @@ if words:
     cues = [{"start": some[0][0], "end": some[-1][1], "text": " ".join(word[2] for word in some)} for some in (words[at:at + 4] for at in range(0, len(words), 4))]
     call(40, "captions_add", {"path": project, "captions": cues})
 call(4, "title_add", {"path": project, "start": 0.0, "duration": 6.0, "above": True, "style": {"content": "Hola desde Claude", "fontSize": 0.08, "color": "#ffd400"}})
+# Silences: found, cut in one step, gone when looked for again, and back after one undo.
+def told(id, name, arguments):
+    result = (post({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})[1] or {}).get("result", {})
+    if result.get("isError"): print(f"agent {name}: error", str(result.get("content"))[:300])
+    return result.get("structuredContent") or {}
+def silences(id):
+    found = {}
+    for turn in range(12):
+        found = told(id + turn, "pauses_find", {"path": project, **({"job": found["job"]} if found.get("job") else {"longerThan": 0.3})})
+        if found.get("state") != "running": break
+    return found
+def length(id): return told(id, "timeline_read", {"path": project}).get("timeline") or {}
+found, before = silences(60), length(75)
+print("agent pauses_find:", found.get("state"), found.get("seconds"), "s", found.get("pauses"), "unsure", found.get("unsure"))
+if found.get("pauses"):
+    middle = sum(found["pauses"][0]) / 2
+    lane = next(clip["track"] for clip in before["clips"] if clip["kind"] in ("video", "audio") and clip["start"] <= middle <= clip["end"])
+    told(76, "lane_cut", {"path": project, "trackId": lane, "ranges": found["pauses"]})
+    print("agent lane_cut:", before["duration"], "->", length(77).get("duration"), "left:", silences(80).get("pauses"))
+    told(95, "edit_undo", {"path": project}); print("agent undo:", length(96).get("duration"))
 # Music on a lane of its own, for the panel that lowers it under the voice.
 music = project.rsplit("/Concat/", 1)[0] + "/musica.m4a"
 def ask(id, name, arguments):
