@@ -79,6 +79,8 @@ pub enum Action {
     Mask,
     /// `preview.frame`, as an image.
     PreviewFrame,
+    /// What is said on a lane, as [`crate::hear`].
+    Hear,
 }
 
 /// How a reply is shown to the agent.
@@ -495,6 +497,15 @@ pub fn catalogue() -> Vec<Tool> {
         )
         .reading(),
         Tool {
+            name: "speech_hear",
+            title: "Hear what is said",
+            description: "What is said in the project, word by word: each word as [start, end, text] in seconds on the timeline, and the filler words among them. Hears every clip with sound on a lane as one, so a video already cut is heard whole. Runs on the device and takes about as long as the sound: if it answers `state: running`, call it again with the `job` it gave. Use the words to write captions (`captions_add`), find subjects or choose cuts. Changes nothing. The words are a machine's hearing: names may be wrong.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Hear,
+        },
+        Tool {
             name: "export_wait",
             title: "Wait for an export",
             description: "Waits for an export job to end, up to `timeoutSeconds` (60 by default, 600 at most), reporting progress as it goes, and returns its status as `export_status` does. If it is still running when the time is up, call it again.",
@@ -667,6 +678,7 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
             Some(schema)
         }
         Action::PreviewFrame => schemas.method("preview.frame"),
+        Action::Hear => Some(crate::hear::schema()),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -777,6 +789,7 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         }
         Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
         Action::PreviewFrame => preview(arguments, backend),
+        Action::Hear => crate::hear::hear(&arguments, backend).map(Outcome::json),
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
             Ok(Outcome::json(summary::view(&result)))
@@ -1148,6 +1161,10 @@ mod tests {
                 json!({ "path": "/tmp/Cut", "output": "/tmp/cut.mp4", "crf": 23, "codec": "h264" }),
             ),
             ("export_status", json!({ "job": "j1" })),
+            (
+                "speech_hear",
+                json!({ "path": "/tmp/Cut", "language": "es", "trackId": "t1" }),
+            ),
             ("export_wait", json!({ "job": "j1", "timeoutSeconds": 5 })),
             ("export_cancel", json!({ "job": "j1" })),
             (
@@ -1209,6 +1226,8 @@ mod tests {
                 }
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
                 Action::Mask => mask(sample.clone()),
+                // Composed of several; the first reads the project.
+                Action::Hear => request("project.get", json!({ "path": sample["path"] })),
             };
             let built = built.unwrap_or_else(|error| panic!("{name}: {error}"));
             // Back again: the request as the API writes it fits the API's

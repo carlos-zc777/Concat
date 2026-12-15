@@ -24,9 +24,10 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use concat_api::{Api, ApiError, Request, Response};
 use concat_mcp::Backend;
@@ -45,10 +46,58 @@ const LONGEST_CALL: Duration = Duration::from_secs(15 * 60);
 /// the project folder it named.
 pub(crate) type Told = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
 
+/// How many ended hearings wait to be asked about.
+const ENDED: usize = 8;
+
+/// The hearings that ended, for an agent to collect: the API says so once,
+/// in an event, whoever is listening.
+#[derive(Default)]
+pub(crate) struct Ended {
+    events: Mutex<VecDeque<Value>>,
+    came: Condvar,
+}
+
+impl Ended {
+    /// Keeps `event` when it ends a hearing.
+    pub(crate) fn note(&self, event: &concat_api::Event) {
+        use concat_api::Event;
+        if !matches!(
+            event,
+            Event::FillersDone { .. } | Event::FillersFailed { .. }
+        ) {
+            return;
+        }
+        let Ok(event) = serde_json::to_value(event) else {
+            return;
+        };
+        if let Ok(mut events) = self.events.lock() {
+            while events.len() >= ENDED {
+                events.pop_front();
+            }
+            events.push_back(event);
+            self.came.notify_all();
+        }
+    }
+
+    /// The event that ended `job`, waiting `patience` for it.
+    fn wait(&self, job: &str, patience: Duration) -> Option<Value> {
+        let until = Instant::now() + patience;
+        let mut events = self.events.lock().ok()?;
+        loop {
+            if let Some(at) = events.iter().position(|event| event["job"] == job) {
+                return events.remove(at);
+            }
+            let left = until.checked_duration_since(Instant::now())?;
+            events = self.came.wait_timeout(events, left).ok()?.0;
+        }
+    }
+}
+
 /// The app's API as an MCP backend.
 struct Shared {
     api: Arc<Mutex<Api>>,
     told: Told,
+    ended: Arc<Ended>,
 }
 
 impl Backend for Shared {
@@ -77,6 +126,10 @@ impl Backend for Shared {
 
     fn describe(&self) -> Value {
         json!({ "mode": "phone" })
+    }
+
+    fn wait_event(&mut self, job: &str, patience: Duration) -> Result<Option<Value>, ApiError> {
+        Ok(self.ended.wait(job, patience))
     }
 }
 
@@ -136,7 +189,11 @@ struct Session {
 }
 
 impl Session {
-    fn start(api: Arc<Mutex<Api>>, told: Told) -> Result<Session, String> {
+    fn start(
+        api: Arc<Mutex<Api>>,
+        told: Told,
+        ended: Arc<Ended>,
+    ) -> Result<Session, String> {
         let (input, queue) = mpsc::channel::<Vec<u8>>();
         let (out, output) = mpsc::channel::<String>();
         std::thread::Builder::new()
@@ -152,7 +209,7 @@ impl Session {
                         out,
                         pending: Vec::new(),
                     },
-                    Box::new(Shared { api, told }),
+                    Box::new(Shared { api, told, ended }),
                 );
             })
             .map_err(|error| format!("could not start the agents' session: {error}"))?;
@@ -199,6 +256,7 @@ impl AgentServer {
     pub(crate) fn start(
         api: Arc<Mutex<Api>>,
         told: Told,
+        ended: Arc<Ended>,
         port: u16,
         token: String,
     ) -> Result<AgentServer, String> {
@@ -211,7 +269,7 @@ impl AgentServer {
             .local_addr()
             .map_err(|error| error.to_string())?
             .port();
-        let session = Arc::new(Mutex::new(Session::start(api, told)?));
+        let session = Arc::new(Mutex::new(Session::start(api, told, ended)?));
         let stop = Arc::new(AtomicBool::new(false));
         let token = Arc::new(token);
         let accepting = {

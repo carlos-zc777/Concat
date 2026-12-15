@@ -137,6 +137,17 @@ def call(id, name, arguments):
     text = " ".join(part.get("text", "") for part in result.get("content", []))[:300]
     print(f"agent {name}:", status, "error" if result.get("isError") else "ok", text)
 call(3, "project_open", {"path": project})
+heard = {}
+for turn in range(12):
+    status, reply = post({"jsonrpc": "2.0", "id": 20 + turn, "method": "tools/call", "params": {"name": "speech_hear", "arguments": {"path": project, **({"job": heard["job"]} if heard.get("job") else {"language": "es"})}}})
+    result = (reply or {}).get("result", {})
+    heard = result.get("structuredContent") or {}
+    if result.get("isError") or heard.get("state") != "running": break
+words = heard.get("words", [])
+print("agent speech_hear:", status, "error" if result.get("isError") else heard.get("state"), len(words), "words", words[:6], str(heard.get("error", ""))[:200])
+if words:
+    cues = [{"start": some[0][0], "end": some[-1][1], "text": " ".join(word[2] for word in some)} for some in (words[at:at + 4] for at in range(0, len(words), 4))]
+    call(40, "captions_add", {"path": project, "captions": cues})
 call(4, "title_add", {"path": project, "start": 0.0, "duration": 6.0, "above": True, "style": {"content": "Hola desde Claude", "fontSize": 0.08, "color": "#ffd400"}})
 PY
 shot 5 agente-editor

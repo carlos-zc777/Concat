@@ -82,6 +82,8 @@ pub struct EditorApi {
     events: Arc<dyn ApiEvents>,
     /// The door agents come in by, while it is open.
     agent: Mutex<Option<crate::agent::AgentServer>>,
+    /// What an agent asked to be heard, once it has been.
+    ended: Arc<crate::agent::Ended>,
 }
 
 #[uniffi::export]
@@ -93,11 +95,15 @@ impl EditorApi {
     pub fn new(config_dir: String, data_dir: String, events: Box<dyn ApiEvents>) -> Arc<Self> {
         let events: Arc<dyn ApiEvents> = Arc::from(events);
         let heard = Arc::clone(&events);
-        let sink: concat_api::EventSink =
-            Arc::new(move |event| match serde_json::to_string(&event) {
+        let ended = Arc::new(crate::agent::Ended::default());
+        let noted = Arc::clone(&ended);
+        let sink: concat_api::EventSink = Arc::new(move |event| {
+            noted.note(&event);
+            match serde_json::to_string(&event) {
                 Ok(json) => heard.event(json),
                 Err(error) => log::warn!("api: an event did not write as JSON: {error}"),
-            });
+            }
+        });
         let dirs = AppDirs {
             config: config_dir.into(),
             data: data_dir.into(),
@@ -110,6 +116,7 @@ impl EditorApi {
             api: Arc::new(Mutex::new(Api::with_dirs(dirs, sink))),
             events,
             agent: Mutex::new(None),
+            ended,
         })
     }
 
@@ -140,7 +147,13 @@ impl EditorApi {
             let note = serde_json::json!({ "event": "agent.call", "method": method, "path": path });
             events.event(note.to_string());
         });
-        let server = crate::agent::AgentServer::start(Arc::clone(&self.api), told, port, token)?;
+        let server = crate::agent::AgentServer::start(
+            Arc::clone(&self.api),
+            told,
+            Arc::clone(&self.ended),
+            port,
+            token,
+        )?;
         let port = i32::from(server.port());
         *agent = Some(server);
         Ok(port)

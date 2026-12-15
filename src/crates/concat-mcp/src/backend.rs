@@ -43,6 +43,15 @@ pub trait Backend: Send {
     /// "headless", and where.
     fn describe(&self) -> Value;
 
+    /// How the job `job` ended, as the event that said so; `None` when it
+    /// is still running after `patience`.
+    fn wait_event(&mut self, job: &str, patience: Duration) -> Result<Option<Value>, ApiError> {
+        let _ = (job, patience);
+        Err(ApiError::failed(
+            "this Concat does not tell agents how a hearing ended; the phone app does",
+        ))
+    }
+
     /// The session is over: stop what is running, and wait for it.
     fn finish(&mut self) {}
 }
