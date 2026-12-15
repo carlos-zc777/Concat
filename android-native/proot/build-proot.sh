@@ -332,7 +332,7 @@ echo ""
 for abi in $ABIS; do
     build_talloc "$abi"
     build_proot "$abi"
-    build_loader32 "$abi"
+    # No build_loader32: every agent is 64-bit, and the 32-bit loader is not aligned for 16 KB pages.
 
     # Remove .comment sections for F-Droid reproducible builds (issue #91).
     # The .comment section embeds the NDK clang version string, which differs

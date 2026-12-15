@@ -65,7 +65,6 @@ internal class Proot(
             put("LD_LIBRARY_PATH", root.absolutePath)
             put("PROOT_TMP_DIR", tmp.absolutePath)
             put("PROOT_LOADER", File(libs, "libproot-loader.so").absolutePath)
-            File(libs, "libproot-loader32.so").takeIf { it.exists() }?.let { put("PROOT_LOADER_32", it.absolutePath) }
             putAll(env)
         }
         return builder.start()

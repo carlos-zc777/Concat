@@ -326,7 +326,7 @@ NNAPI on Android. How each platform carries the runtime is under
   (https://github.com/termux/proot/tree/4dba3afbf3a63af89b4d9c1a59bf2bda10f4d10f),
   Copyright PRoot developers, GPL-2.0
   (https://www.gnu.org/licenses/old-licenses/gpl-2.0.html): `libproot.so`,
-  `libproot-loader.so` and `libproot-loader32.so` in
+  `libproot-loader.so` in
   `android-native/app/src/proot/jniLibs`, as Kai builds them from that source
   with `build-proot.sh`. A program of its own the app starts, not linked
   into it.
