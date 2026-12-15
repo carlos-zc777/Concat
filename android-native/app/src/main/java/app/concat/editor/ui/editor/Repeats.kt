@@ -32,7 +32,7 @@ fun plainWord(text: String): String =
  * Fillers do not count, so "vamos a, eh, vamos a ver" is one.
  */
 fun repeatsOf(words: List<SaidWord>): List<Repeat> {
-    val kept = words.indices.filter { !words[it].filler && plainWord(words[it].text).isNotEmpty() }
+    val kept = words.indices.filter { !words[it].noise && plainWord(words[it].text).isNotEmpty() }
     val plain = kept.map { plainWord(words[it].text) }
     val out = ArrayList<Repeat>()
     var i = 0

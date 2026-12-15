@@ -15,6 +15,13 @@ spot() {
 }
 # Taps it.
 tap() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input tap $at; else echo "not on screen: $1"; fi; }
+# A tool of the editor's bar, which runs past the screen's edge.
+tool() {
+  for _ in 1 2 3 4; do [ -n "$(spot "$1")" ] && { tap "$1"; return; }; adb shell input swipe 950 2226 250 2226 300; sleep 1; done
+  for _ in 1 2 3 4 5; do adb shell input swipe 250 2226 950 2226 200; done; sleep 1; tap "$1"
+}
+# The keyboard away, when there is one.
+keys_away() { adb shell dumpsys input_method | grep -q 'mInputShown=true' && { adb shell input keyevent KEYCODE_BACK; sleep 2; }; }
 # Holds a finger on it.
 hold() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input swipe $at $at 900; else echo "not on screen: $1"; fi; }
 # Everything written on screen, a line each.
@@ -97,22 +104,22 @@ if [ "$n" -gt 0 ]; then
   shot 2 muletillas-2; tap "Buscar muletillas"; shot 3 muletillas-3
   for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
   shot 1 muletillas-4; words
-  tap Cerrar; sleep 2; tap Repeticiones; shot 3 repeticiones-1; words; tap Cerrar; sleep 2; tap Muletillas; sleep 3
+  tap Cerrar; sleep 2; tool Repeticiones; shot 3 repeticiones-1; words; tap Cerrar; sleep 2; tool Muletillas; sleep 3
   tap "Desactivar todos los .*"; shot 2 muletillas-5
   tap "Quitar [0-9]+"; shot 6 muletillas-6; words
   # By the text: two words tapped away, then a whole stretch between two.
-  tap "Por texto"; shot 3 texto-1
+  tool "Por texto"; shot 3 texto-1
   tap "Escribir lo que se dice"; shot 3 texto-2
   for _ in $(seq 1 50); do sleep 5; words | grep -q 'Escuchando' || break; done
   shot 1 texto-3; words
   tap "Buscar algo que se dice"; sleep 2; adb shell input text libro; sleep 1; adb shell input keyevent KEYCODE_ENTER; shot 2 texto-buscar; words
-  adb shell input keyevent KEYCODE_BACK; sleep 2
+  keys_away
   tap "[Ll]ibro[,.]?"; hold "¿?[Cc]u[aá]ndo"; shot 2 texto-4
   tap "Quitar [0-9]+"; shot 6 texto-5; words
   # One sound pointed at with the playhead, at the very start.
-  tap "Quitar aquí"; shot 6 quitar-aqui; words
+  tool "Quitar aquí"; shot 6 quitar-aqui; words
   # Silences again, on a lane in pieces: every one of them heard.
-  adb shell input keyevent KEYCODE_BACK; sleep 1; tap Silencios; shot 15 silencios-pista; words
+  tool Silencios; shot 15 silencios-pista; words
   adb logcat -d | grep -E "fillers:|pauses:|corte-editor|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
   adb shell input keyevent KEYCODE_HOME; sleep 3
 fi
@@ -187,27 +194,36 @@ for y in $(seq 1150 60 2100); do
   adb shell input tap 700 $y; sleep 1
 done
 tap 'Bajar con la voz'; shot 2 musica-1; tap 'Bajar cuando se habla'; shot 20 musica-2; says | tr '\n' ' '; echo
-KEY="$key" PROJECT="$files/Concat/smoke" python3 - <<'PY'
+# The project exported by the agent, to measure the music under the voice and after it.
+KEY="$key" PROJECT="$files/Concat/smoke" OUT="$files/medir.mp4" python3 - <<'PY'
 import json, os, urllib.request
-request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "project_get", "arguments": {"path": os.environ["PROJECT"]}}}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["KEY"]})
+def call(name, arguments):
+    request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": arguments}}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["KEY"]})
+    with urllib.request.urlopen(request, timeout=120) as reply: return json.load(reply).get("result", {})
 try:
-    with urllib.request.urlopen(request, timeout=30) as reply:
-        text = json.dumps(json.load(reply)).replace("\\", "")
-    import re
-    print("music keys:", re.findall(r'"property": ?"volume"[^{}]*', text)[:12] or re.findall(r'"at"[^{}]*"property": ?"volume"[^{}]*', text)[:12])
+    job = call("export_start", {"path": os.environ["PROJECT"], "output": os.environ["OUT"], "width": 270, "height": 480})
+    job = (job.get("structuredContent") or json.loads(job["content"][0]["text"]))["job"]
+    for _ in range(12):
+        state = call("export_wait", {"job": job, "timeoutSeconds": 30})
+        state = state.get("structuredContent") or {}
+        if state.get("state") != "running": break
+    print("music export:", state.get("state"), state.get("error"))
 except Exception as error:
-    print("music keys: failed:", error)
+    print("music export: failed:", error)
 PY
+if adb pull "$files/medir.mp4" /tmp/medir.mp4 > /dev/null; then
+  for from in 1 4 8 12 16 20 26 32 37; do echo "music at $from s: $(ffmpeg -hide_banner -ss $from -t 1.5 -i /tmp/medir.mp4 -af 'bandpass=f=330:width_type=h:w=4,volumedetect' -f null - 2>&1 | grep -oE 'mean_volume.*')"; done
+fi
 tap Cerrar; sleep 1; tap Exportar; shot 4 exportar-revision; says | head -12; adb shell input keyevent KEYCODE_BACK; sleep 2
-adb shell input keyevent KEYCODE_BACK; sleep 1; tap Subtítulos; shot 3 subtitulos-srt
+tool Subtítulos; shot 3 subtitulos-srt
 for _ in 1 2 3; do [ -n "$(spot 'Guardar los subtítulos .*')" ] && break; adb shell input swipe 540 1900 540 1200 300; sleep 1; done
 tap 'Guardar los subtítulos .*'; sleep 4; tap '(GUARDAR|Guardar|SAVE|Save)'; shot 4 subtitulos-guardados
 adb shell "find /sdcard/Download /sdcard/Documents -name '*.srt' 2>/dev/null | head -1" | tr -d '\r' | while read -r srt; do echo "srt: $srt"; adb shell "head -8 '$srt'" < /dev/null; done
 tap Cerrar; sleep 1
 # A caption's look kept as one of one's own.
-for y in $(seq 1150 60 2100); do [ -n "$(spot 'Opacidad')" ] && [ -z "$(spot 'Volumen')" ] && break; adb shell input tap 620 $y; sleep 1; done
-tap Edición; sleep 3; adb shell input swipe 540 2000 540 1400 300; sleep 1
-tap '. Guardar este'; sleep 2; tap Guardar; shot 2 mis-estilos; says | tr '\n' ' '; echo
+for y in $(seq 1330 60 2100); do [ -n "$(spot 'Edición')" ] && [ -n "$(spot 'Atrás')" ] && break; adb shell input tap 620 $y; sleep 1; done
+tap Edición; sleep 3; keys_away; adb shell input swipe 540 2000 540 1400 300; sleep 1; shot 1 estilo-panel
+tap '. Guardar este'; sleep 2; tap Guardar; sleep 2; tap 'Estilo 1'; shot 3 mis-estilos; says | tr '\n' ' '; echo
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 adb logcat -d | grep -E "corte-editor|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
 # Corte behind another app, long enough for Android to freeze one that is

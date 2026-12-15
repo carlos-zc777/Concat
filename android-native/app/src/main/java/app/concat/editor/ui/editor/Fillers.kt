@@ -96,6 +96,8 @@ data class SaidWord(
     val start: Double, val end: Double, val text: String,
     /** One of the fillers found. */
     val filler: Boolean,
+    /** A filler and nothing else: "eh", not an "este" that may mean this. */
+    val noise: Boolean = false,
 )
 
 /** The models that time their words well enough to cut by: the one that heard most fillers on a real phone first. */
@@ -260,7 +262,8 @@ class FillersViewModel(application: Application, private val path: String) : And
                 val words = event.optJSONArray("words")?.objects()?.map { word ->
                     val start = word.optDouble("start")
                     val end = word.optDouble("end")
-                    SaidWord(start, end, word.optString("text"), found.any { it.start < end && it.end > start && it.text.isNotEmpty() && word.optString("text").contains(it.text, ignoreCase = true) })
+                    val here = found.filter { it.start < end && it.end > start && it.text.isNotEmpty() && word.optString("text").contains(it.text, ignoreCase = true) }
+                    SaidWord(start, end, word.optString("text"), filler = here.isNotEmpty(), noise = here.any { !it.maybe })
                 }.orEmpty()
                 val repeats = repeatsOf(words)
                 Log.i("corte-editor", "repeats: ${repeats.size} in ${words.size} words, ${repeats.count { it.sure }} sure")

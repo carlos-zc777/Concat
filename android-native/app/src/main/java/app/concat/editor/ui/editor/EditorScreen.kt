@@ -681,13 +681,13 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     a.openPanel(Panel.Fillers)
                 },
                 Tool(ConcatIcons.Razor, stringResource(R.string.phoneFillers_here)) { m.cutSoundHere(mainTrackId) },
-                Tool(ConcatIcons.Copy, stringResource(R.string.phoneRepeats_title), active = panel == Panel.Repeats) {
-                    a.selectMain()
-                    a.openPanel(Panel.Repeats)
-                },
                 Tool(ConcatIcons.Book, stringResource(R.string.phoneText_title), active = panel == Panel.Words) {
                     a.selectMain()
                     a.openPanel(Panel.Words)
+                },
+                Tool(ConcatIcons.Copy, stringResource(R.string.phoneRepeats_title), active = panel == Panel.Repeats) {
+                    a.selectMain()
+                    a.openPanel(Panel.Repeats)
                 },
                 Tool(ConcatIcons.Music, stringResource(R.string.common_audio)) { a.setMenu(Menu.Audio) },
                 Tool(ConcatIcons.TextMark, stringResource(R.string.common_text)) { a.setMenu(Menu.Text) },
@@ -747,8 +747,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         if (sound) add(Tool(ConcatIcons.Wand, stringResource(R.string.phonePauses_title), active = panel == Panel.Pauses, onClick = open(Panel.Pauses)))
         if (sound) add(Tool(ConcatIcons.Eraser, stringResource(R.string.phoneFillers_title), active = panel == Panel.Fillers, onClick = open(Panel.Fillers)))
         if (sound) add(Tool(ConcatIcons.Razor, stringResource(R.string.phoneFillers_here)) { m.cutSoundHere(selected.trackId) })
-        if (sound) add(Tool(ConcatIcons.Copy, stringResource(R.string.phoneRepeats_title), active = panel == Panel.Repeats, onClick = open(Panel.Repeats)))
         if (sound) add(Tool(ConcatIcons.Book, stringResource(R.string.phoneText_title), active = panel == Panel.Words, onClick = open(Panel.Words)))
+        if (sound) add(Tool(ConcatIcons.Copy, stringResource(R.string.phoneRepeats_title), active = panel == Panel.Repeats, onClick = open(Panel.Repeats)))
         if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
         if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))
         if (sound) add(Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade)))
