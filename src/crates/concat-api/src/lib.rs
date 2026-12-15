@@ -1323,7 +1323,7 @@ impl Api {
                     .media
                     .as_ref()
                     .ok_or_else(|| ApiError::invalid(format!("clip {id} has no file to hear")))?;
-                pieces.push(concat_speech::transcribe::Piece {
+                pieces.push(concat_speech::transcribe::Stretch {
                     path: media.path.clone(),
                     audio_stream: clip.stream,
                     source_start: clip.source_start,

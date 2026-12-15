@@ -1459,7 +1459,7 @@ impl Transcriber {
         &self,
         dirs: &AppDirs,
         request: &TranscribeRequest,
-        then: &[Piece],
+        then: &[Stretch],
         mut progress: impl FnMut(JobStage),
     ) -> Result<(Vec<crate::fillers::Filler>, Vec<crate::fillers::Said>), Halt> {
         use crate::fillers;
@@ -1495,7 +1495,7 @@ impl Transcriber {
         }
         cpu_backend()?;
         progress(JobStage::Reading);
-        let first = Piece {
+        let first = Stretch {
             path: request.path.clone(),
             audio_stream: request.audio_stream,
             source_start: request.source_start,
@@ -1656,7 +1656,7 @@ impl Transcriber {
 
 /// A stretch of a file's sound heard after another, as one sound with it.
 #[derive(Clone, Debug)]
-pub struct Piece {
+pub struct Stretch {
     /// The file.
     pub path: String,
     /// Which of its sound streams; the first when `None`.
