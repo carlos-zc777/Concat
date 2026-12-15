@@ -40,18 +40,49 @@ def wer(a, b):
 
 
 
-import os
-FR = [FRASE, "Eh... bueno, eh, este, eh... mmm, pues, eh, eh, yo creo que, eh, sí. Eh...", "Eh, hola. Hoy, eh, vamos a, eh, hablar de, mmm, esto, eh, y, este, eh, bueno, eh..."]
-v = int(sys.argv[3]) if False else int(os.environ["FRASE_N"])
-os.makedirs("clips", exist_ok=True); res = []; T = collections.Counter()
+import os, numpy as np, soundfile, unicodedata
+nm = lambda t: re.sub(r"[^a-z']", "", unicodedata.normalize("NFD", t.lower()).encode("ascii", "ignore").decode())
+def oir(p, prompt=FRASE):
+    subprocess.run(["w/b/bin/whisper-cli", "-m", "m.bin", "-l", idioma, "-bs", "1", "-bo", "5", "-t", "4", "-np", "-nfa", "-dtw", modelo, "-ojf", "-of", "s", "--prompt", prompt, p], check=True, capture_output=True)
+    j = json.loads(open("s.json", "rb").read().decode("utf-8", "replace")); W = []
+    for s in j["transcription"]:
+        for x in s["tokens"]:
+            t = x["text"]
+            if t.startswith("[_"): continue
+            if t.startswith(" ") or not W: W.append(dict(t="", d0=x["t_dtw"] / 100, d1=x["t_dtw"] / 100))
+            W[-1]["t"] += t
+            if nm(t): W[-1]["d1"] = x["t_dtw"] / 100
+    return [w for w in W if nm(w["t"])]
+def rasgos(x, a, b):
+    """Duracion, y cuanto cambia el sonido: una vocal sostenida cambia poco."""
+    seg = x[int(a * 16000):int(b * 16000)]
+    if len(seg) < 800: return None
+    fr = [seg[k:k + 400] * np.hanning(400) for k in range(0, len(seg) - 400, 160)]
+    S = np.log(np.abs(np.fft.rfft(fr, axis=1))[:, 2:120] + 1e-6)
+    flujo = float(np.mean(np.abs(np.diff(S, axis=0)))) if len(S) > 1 else 9.0
+    cruces = float(np.mean(np.abs(np.diff(np.sign(seg))) > 0))
+    return dict(dur=round(b - a, 2), flujo=round(flujo, 3), cruces=round(cruces, 3))
+T = collections.Counter(); res = []
 for n, f in enumerate(filas):
-    r = f["row"]; open("a", "wb").write(pedir(r["audio"][0]["src"])); w = f"clips/{n:03}.flac"
-    subprocess.run(f"ffmpeg -v error -y -i a -ar 16000 -ac 1 {w} && ffmpeg -v error -y -i a -ar 16000 -ac 1 a.wav", shell=True, check=True)
-    subprocess.run(["w/b/bin/whisper-cli", "-m", "m.bin", "-l", idioma, "-bs", "1", "-bo", "5", "-t", "4", "-np", "-nfa", "-dtw", modelo, "-ojf", "-of", "s", "--prompt", FR[v], "a.wav"], check=True, capture_output=True)
-    j = json.loads(open("s.json", "rb").read().decode("utf-8", "replace"))
-    tok = [(x["text"], x["offsets"]["from"], x["offsets"]["to"], x["t_dtw"], round(x["p"], 2)) for s in j["transcription"] for x in s["tokens"] if not x["text"].startswith("[_")]
-    t = " ".join(s["text"] for s in j["transcription"]); a, b = len(MUL.findall(limpio(r[campo]))), len(MUL.findall(limpio(t)))
-    T["hay"] += a; T["oidas"] += min(a, b); T["de mas"] += max(0, b - a); e, m = wer(r[campo], t); T["err"] += e; T["pal"] += m
-    res.append(dict(verdad=r[campo], tok=tok))
+    r = f["row"]; open("a", "wb").write(pedir(r["audio"][0]["src"]))
+    subprocess.run("ffmpeg -v error -y -i a -ar 16000 -ac 1 a.wav", shell=True, check=True)
+    x = soundfile.read("a.wav", dtype="float32")[0]
+    db = [10 * math.log10(float(np.mean(x[k:k + 160] ** 2)) + 1e-10) for k in range(0, len(x) - 159, 160)]
+    W = oir("a.wav"); voz = sorted(db)[int(len(db) * .7)]
+    falta = max(0, len(MUL.findall(limpio(r[campo]))) - sum(bool(MUL.fullmatch(nm(w["t"]))) for w in W))
+    cand = []
+    for a, b in islas(db, W, 10, .05, .12, 1.2, voz):
+        g = rasgos(x, a, b)
+        if not g: continue
+        p = x[max(0, int((a - .3) * 16000)):int((b + .3) * 16000)]
+        soundfile.write("c.wav", np.concatenate([p, np.zeros(16000)]), 16000)
+        g["oye"] = " ".join(w["t"].strip() for w in oir("c.wav"))
+        g["eh"] = any(MUL.fullmatch(nm(t)) for t in g["oye"].split())
+        cand.append(dict(a=a, b=b, **g))
+    T["faltan"] += falta; T["cand"] += len(cand); T["eh"] += sum(c["eh"] for c in cand)
+    T["cubre"] += min(falta, sum(c["eh"] for c in cand)); T["de mas"] += max(0, sum(c["eh"] for c in cand) - falta)
+    res.append(dict(verdad=r[campo], falta=falta, cand=cand))
 json.dump(res, open("res.json", "w"), ensure_ascii=False)
-print("RESULTADO", idioma, modelo, "frase", v, len(res), dict(T), f"{T['oidas']/T['hay']:.0%}")
+print("RESULTADO", dict(T))
+for o in res[:40]:
+    if o["cand"]: print("EJ", o["falta"], o["verdad"][:90], [(c["a"], c["dur"], c["flujo"], c["cruces"], c["oye"][:20]) for c in o["cand"]])
