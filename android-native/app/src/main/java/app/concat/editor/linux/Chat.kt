@@ -142,7 +142,8 @@ class Chat internal constructor(
         if (stopping) return null
         val last = synchronized(tail) { tail.joinToString("\n") }
         return when {
-            trouble != null -> trouble
+            // Some say it apart, and only that they failed in the answer.
+            trouble != null -> if (!something && LOST.containsMatchIn(last)) last else trouble
             finished && something -> null
             code == 0 && something -> null
             else -> last.ifEmpty { "exit $code" }
