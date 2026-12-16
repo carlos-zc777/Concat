@@ -50,6 +50,7 @@ import app.concat.editor.R
 import app.concat.editor.concat
 import app.concat.editor.linux.Agent
 import app.concat.editor.linux.Agents
+import app.concat.editor.linux.Chat
 import app.concat.editor.linux.LinuxSession
 import app.concat.editor.linux.LinuxState
 import app.concat.editor.ui.components.AccentButton
@@ -61,37 +62,58 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** What the screen shows over the list: a conversation, or a terminal. */
+private sealed interface Open {
+    data class Talking(val chat: Chat) : Open
+    data class Typing(val session: LinuxSession, val agent: Agent?) : Open
+}
+
 /**
- * The AI agents: which to install, and the terminal of the one that is open.
- * Over the editor ([editing]) going back shows the video while the agent
- * goes on with it.
+ * The AI agents: which to install, and the one that is open on [project], or
+ * on none. One that Corte knows is spoken with in a chat; any other, and the
+ * plain shell, in its terminal. Each project has its own of both. Over the
+ * editor going back shows the video while the agent goes on with it.
  */
 @Composable
-fun AgentsScreen(editing: Boolean, onBack: () -> Unit) {
+fun AgentsScreen(project: String?, onBack: () -> Unit) {
     val app = LocalContext.current.concat
     val linux = app.linux
+    val editing = project != null
     val state by linux.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var shown by remember { mutableStateOf<LinuxSession?>(null) }
+    var shown by remember { mutableStateOf<Open?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { linux.refresh() }
-        // Come back from the video to what was open.
-        if (editing && shown == null) shown = linux.state.value.sessions.values.lastOrNull { it.running.value }
-    }
-    fun open(agent: Agent?) {
+    fun open(agent: Agent?, terminal: Boolean = false) {
         trouble = null
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { linux.open(agent) } }
-                .onSuccess { shown = it }
-                .onFailure { trouble = it.message ?: it.toString() }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    if (agent?.talk != null && !terminal) Open.Talking(linux.chat(agent, project)) else Open.Typing(linux.open(agent, project), agent)
+                }
+            }.onSuccess { shown = it }.onFailure { trouble = it.message ?: it.toString() }
         }
     }
-    val session = shown
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { linux.refresh() }
+        // Come back to what this project was being edited with.
+        if (editing && shown == null) {
+            val typing = linux.state.value.sessions.filterKeys { it.endsWith("|$project") }.values.lastOrNull { it.running.value }
+            val custom = typing?.let { open -> linux.agents().firstOrNull { it.id == open.agentId && it.talk == null } }
+            if (typing != null && custom != null) shown = Open.Typing(typing, custom)
+            else withContext(Dispatchers.IO) { linux.last(project) }?.let { open(it) }
+        }
+    }
+    // Out of the terminal of an agent one speaks with: back to the chat.
+    fun leave() {
+        val now = shown
+        shown = null
+        if (now is Open.Typing && now.agent?.talk != null) open(now.agent)
+    }
+    val at = shown
     // The terminal's keyboard does not stay over the list.
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(session == null) { if (session == null) keyboard?.hide() }
-    BackHandler { if (session != null && !editing) shown = null else onBack() }
+    LaunchedEffect(at == null) { if (at == null) keyboard?.hide() }
+    BackHandler { if (at is Open.Typing && at.agent?.talk != null || at != null && !editing) leave() else onBack() }
     Column(
         Modifier.fillMaxSize().background(ConcatColors.page)
             // What is under it takes no touches.
@@ -99,29 +121,46 @@ fun AgentsScreen(editing: Boolean, onBack: () -> Unit) {
             .safeDrawingPadding().imePadding(),
     ) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (session != null) shown = null else onBack() }) {
+            IconButton(onClick = { if (at != null) leave() else onBack() }) {
                 Icon(ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), tint = ConcatColors.fg)
             }
-            val title = session?.let { open -> linux.agents().firstOrNull { it.id == open.agentId }?.title ?: stringResource(R.string.phoneAgents_shell) }
+            val title = when (at) {
+                null -> stringResource(R.string.phoneAgent_title)
+                is Open.Talking -> at.chat.agent.title
+                is Open.Typing -> at.agent?.title ?: stringResource(R.string.phoneAgents_shell)
+            }
             Text(
-                title ?: stringResource(R.string.phoneAgent_title), color = ConcatColors.fg, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
+                title, color = ConcatColors.fg, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            if (session != null) {
-                TextButton(onClick = {
-                    linux.close(session)
-                    shown = null
+            when (at) {
+                is Open.Talking -> ChatMenu(at.chat, onTerminal = { open(at.chat.agent, terminal = true) })
+                is Open.Typing -> TextButton(onClick = {
+                    linux.close(at.session)
+                    leave()
                 }) { Text(stringResource(R.string.phoneAgent_close), color = ConcatColors.fgMuted) }
-                if (editing) AccentButton(stringResource(R.string.phoneAgents_seeVideo), onBack, Modifier.padding(end = 8.dp), height = 34.dp)
+                null -> {}
             }
+            if (at != null && editing) AccentButton(stringResource(R.string.phoneAgents_seeVideo), onBack, Modifier.padding(end = 8.dp), height = 34.dp)
         }
-        if (session != null) {
-            // A plain shell would run them as commands.
-            val running by session.running.collectAsStateWithLifecycle()
-            if (running && linux.agents().any { it.id == session.agentId }) Requests(animated = Agents.animations.id in state.agents, onWrite = session::paste)
-            TerminalPane(session, Modifier.fillMaxWidth().weight(1f))
-        } else {
-            AgentList(state, linux.agents(), trouble, ::open)
+        when (at) {
+            is Open.Talking -> ChatPane(
+                at.chat, requests(animated = Agents.animations.id in state.agents),
+                onAccount = { open(at.chat.agent, terminal = true) }, modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            is Open.Typing -> {
+                val running by at.session.running.collectAsStateWithLifecycle()
+                when {
+                    at.agent?.talk != null -> Text(
+                        stringResource(R.string.phoneChat_terminalExplain), color = ConcatColors.fgMuted, fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                    // A plain shell would run them as commands.
+                    running && at.agent != null -> Requests(animated = Agents.animations.id in state.agents, onWrite = at.session::paste)
+                }
+                TerminalPane(at.session, Modifier.fillMaxWidth().weight(1f))
+            }
+            null -> AgentList(state, linux.agents(), project, trouble) { open(it) }
         }
     }
 }
@@ -137,10 +176,16 @@ private val REQUESTS = listOf(
     R.string.phoneRequests_chapters to R.string.phoneRequests_chaptersText,
 )
 
+/** Each one's label and what it asks. */
+@Composable
+private fun requests(animated: Boolean): List<Pair<String, String>> {
+    val animation = R.string.phoneRequests_animation to R.string.phoneRequests_animationText
+    return (if (animated) REQUESTS + animation else REQUESTS).map { (label, text) -> stringResource(label) to stringResource(text) }
+}
+
 @Composable
 private fun Requests(animated: Boolean, onWrite: (String) -> Unit) {
-    val animation = R.string.phoneRequests_animation to R.string.phoneRequests_animationText
-    val texts = (if (animated) REQUESTS + animation else REQUESTS).map { (label, text) -> stringResource(label) to stringResource(text) }
+    val texts = requests(animated)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -150,7 +195,7 @@ private fun Requests(animated: Boolean, onWrite: (String) -> Unit) {
 }
 
 @Composable
-private fun AgentList(state: LinuxState, agents: List<Agent>, trouble: String?, onOpen: (Agent?) -> Unit) {
+private fun AgentList(state: LinuxState, agents: List<Agent>, project: String?, trouble: String?, onOpen: (Agent?) -> Unit) {
     val linux = LocalContext.current.concat.linux
     var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -180,7 +225,7 @@ private fun AgentList(state: LinuxState, agents: List<Agent>, trouble: String?, 
                     when {
                         state.installing == agent.id -> TextButton(onClick = linux::cancel) { Text(stringResource(R.string.common_cancel)) }
                         agent.id in state.agents -> AccentButton(
-                            stringResource(if (state.sessions[agent.id]?.running?.value == true) R.string.phoneAgents_resume else R.string.phoneAgents_start),
+                            stringResource(if (linux.underway(agent, project)) R.string.phoneAgents_resume else R.string.phoneAgents_start),
                             onClick = { onOpen(agent) }, height = 36.dp,
                         )
                         else -> GhostButton(

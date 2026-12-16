@@ -25,6 +25,8 @@ data class Agent(
     /** The program that is there once it is installed. */
     val program: String,
     val custom: Boolean = false,
+    /** How Corte's chat speaks with it; null for one that has only its terminal. */
+    val talk: Talk? = null,
 )
 
 object Agents {
@@ -34,12 +36,25 @@ object Agents {
         "curl -fsSL \$u/SHASUMS256.txt | grep \"linux-\$a.tar.xz\" > node.sum && f=\$(awk '{print \$2}' node.sum) && " +
         "curl -fSL \$u/\$f -o \$f && sha256sum -c node.sum && tar -xJf \$f -C /usr/local --strip-components=1 --no-same-owner && rm -f \$f node.sum; fi"
 
+    // In the chat nobody is there to say yes to each tool: the ones these
+    // need are allowed from the start. What holds an agent in is the Linux,
+    // which sees Corte's work folder and no other file of the phone's, and
+    // what it does to a video can be undone.
+    private const val CLAUDE = "claude -p \"\$CORTE_PEDIDO\" --output-format stream-json --verbose --include-partial-messages " +
+        "--permission-mode acceptEdits --mcp-config /root/.corte/mcp.json --disallowedTools AskUserQuestion " +
+        "--allowedTools mcp__corte Bash Read Edit Write Glob Grep WebSearch WebFetch Skill"
+    private const val CODEX = "codex exec --json --skip-git-repo-check --sandbox danger-full-access -c 'mcp_servers.corte.default_tools_approval_mode=\"approve\"'"
+    private const val GEMINI = "gemini --approval-mode yolo --output-format stream-json"
+    private const val OPENCODE = "OPENCODE_CONFIG=/root/.corte/opencode.json opencode run --standalone --auto --format json"
+    private const val GROK = "grok --no-auto-update --always-approve --output-format streaming-json"
+
     val known = listOf(
         Agent(
             "claude", "Claude Code", "Anthropic",
             install = "curl -fsSL https://claude.ai/install.sh | bash",
             command = "claude --mcp-config /root/.corte/mcp.json",
             program = "claude",
+            talk = CLAUDE.let { Talk("$it", "$it --resume \"\$CORTE_SESION\"", account = listOf(".claude/.credentials.json"), read = Readers::claude) },
         ),
         Agent(
             "codex", "Codex", "OpenAI",
@@ -48,24 +63,42 @@ object Agents {
             // what holds it in is the Linux, which sees only Corte's files.
             command = "codex --sandbox danger-full-access --ask-for-approval on-request",
             program = "codex",
+            talk = CODEX.let {
+                Talk("$it \"\$CORTE_PEDIDO\"", "$it resume \"\$CORTE_SESION\" \"\$CORTE_PEDIDO\"", account = listOf(".codex/auth.json"), read = Readers::codex)
+            },
         ),
         Agent(
             "gemini", "Gemini CLI", "Google",
             install = "$NODE && npm install -g --no-fund --no-audit @google/gemini-cli",
             command = "gemini",
             program = "gemini",
+            talk = GEMINI.let {
+                Talk(
+                    "$it -p \"\$CORTE_PEDIDO\"", "$it -r \"\$CORTE_SESION\" -p \"\$CORTE_PEDIDO\"",
+                    account = listOf(".gemini/oauth_creds.json", ".gemini/google_accounts.json", ".gemini/gemini-credentials.json", ".gemini/.env"),
+                    read = Readers::gemini,
+                )
+            },
         ),
         Agent(
             "opencode", "OpenCode", "opencode.ai",
             install = "curl -fsSL https://opencode.ai/install | bash",
             command = "OPENCODE_CONFIG=/root/.corte/opencode.json opencode",
             program = "opencode",
+            // A server of its own, that ends with it: the shared one would not.
+            talk = OPENCODE.let { Talk("$it \"\$CORTE_PEDIDO\"", "$it --session \"\$CORTE_SESION\" \"\$CORTE_PEDIDO\"", read = Readers::opencode) },
         ),
         Agent(
             "grok", "Grok", "xAI",
             install = "curl -fsSL https://x.ai/cli/install.sh | bash",
             command = "grok",
             program = "grok",
+            talk = GROK.let {
+                Talk(
+                    "$it -s \"\$CORTE_SESION\" -p \"\$CORTE_PEDIDO\"", "$it -r \"\$CORTE_SESION\" -p \"\$CORTE_PEDIDO\"",
+                    named = true, account = listOf(".grok/auth.json"), read = Readers::grok,
+                )
+            },
         ),
     )
 
@@ -181,13 +214,19 @@ object Agents {
 Estás dentro de Corte, un editor de video para Android. La persona te pide cambios en su video y tú los haces con las herramientas del servidor MCP `corte`. Responde en el idioma en que te hable.
 
 ## Cómo trabajar
-- El proyecto abierto en pantalla es el primero de `project_list`. Ábrelo con `project_open` y lee `timeline_read` antes de tocar nada.
+- Si el mensaje trae la ruta de un proyecto, es ese y ningún otro. Si no, el abierto en pantalla es el primero de `project_list`. Ábrelo con `project_open` y lee `timeline_read` antes de tocar nada.
 - La persona ve cada cambio al momento. Cada uno se deshace con `edit_undo`; junta los que van juntos en un solo `edit_apply` con `batch`.
 - Para saber qué se dice en el video usa `speech_hear`. Tarda más o menos lo que dura el sonido: si responde `running`, vuelve a llamarla con el `job`. Se equivoca con nombres propios: si algo no tiene sentido, pregunta.
 - Para los silencios usa `pauses_find`, no los huecos entre las palabras de `speech_hear`, que no los muestran. Quítalos todos juntos con `lane_cut`; sirve igual para muletillas y frases repetidas. Corta primero y pon los subtítulos después, porque las horas cambian.
 - Comprueba con `preview_frame` lo que cambie la imagen.
 - Los subtítulos van por frases cortas, sin partir una idea, y con la hora de las palabras oídas.
 - Di qué vas a hacer antes de un cambio grande, y pregunta si el pedido no está claro. No exportes ni cierres el proyecto si no te lo piden.
+- Cuando termines de cambiar algo, guarda con `project_save`.
+
+## Cómo hablar
+- La persona te lee en un chat en su teléfono: respuestas cortas, sin tablas ni rutas de archivos, y sin nombres de herramientas.
+- Para preguntar algo, escríbelo al final de tu respuesta y termina ahí: te contesta en el siguiente mensaje.
+- No dejes nada corriendo en segundo plano: espera a que cada comando acabe antes de terminar tu respuesta, porque al terminarla se cierra.
 
 ## Director: cuando te pidan revisar o mejorar el video
 Primero mira y mide, después propón, y solo toca el video cuando la persona diga que sí.

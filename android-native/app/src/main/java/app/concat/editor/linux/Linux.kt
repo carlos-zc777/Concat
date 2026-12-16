@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 data class LinuxState(
     /** This build can run a Linux on this phone. */
@@ -39,7 +40,7 @@ data class LinuxState(
     /** The last line the installer said. */
     val detail: String = "",
     val error: String? = null,
-    /** The sessions open, by agent id. */
+    /** The terminals open, by [Linux.key]. */
     val sessions: Map<String, LinuxSession> = emptyMap(),
 )
 
@@ -233,37 +234,105 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         }
     }
 
-    /** The session of [agent] - null for a plain shell - the one open if there is one, with the door open for it. Off the main thread. */
-    fun open(agent: Agent?): LinuxSession {
-        val id = agent?.id ?: SHELL
-        _state.value.sessions[id]?.takeIf { it.running.value }?.let { return it }
+    /** What tells one agent's terminal on a project from the rest. A plain shell is of no project. */
+    fun key(agentId: String, project: String?) = if (agentId == SHELL) SHELL else "$agentId|${project.orEmpty()}"
+
+    /** Opens the door, says to the agents where it is, and gives what they find in their surroundings. Off the main thread. */
+    private fun ready(folder: File): Map<String, String> {
         val door = door()
         if (!door.state.value.on) door.set(true)
         val at = door.state.value
         if (!at.on) throw IOException(at.error ?: "the door for agents did not open")
         Agents.connect(File(rootfs, "root"), work, at)
-        work.mkdirs()
+        folder.mkdirs()
         val animated = there(Agents.animations)
         if (animated) animations(all = false)
         val guide = Agents.GUIDE + if (animated) Agents.ANIMATIONS else Agents.NO_ANIMATIONS
         for (name in listOf("AGENTS.md", "CLAUDE.md", "GEMINI.md")) {
-            val file = File(work, name)
+            fun ours(file: File) = file.readText().startsWith("# Corte\n")
+            // Up to 1.4 the guide was in the folder above, where some would read it twice.
+            File(work, name).let { if (folder != work && it.exists() && ours(it)) it.delete() }
+            val file = File(folder, name)
             // A person's own words stay.
-            if (!file.exists() || file.readText().startsWith("# Corte\n")) file.writeText(guide)
+            if (!file.exists() || ours(file)) file.writeText(guide)
         }
+        return mapOf("CORTE_MCP_URL" to at.address, "CORTE_MCP_TOKEN" to at.token, "CORTE_TRABAJO" to folder.absolutePath)
+    }
+
+    /** Where agents work on [project]: a folder each, so what one video needed is not taken for another's. */
+    private fun folder(project: String?): File {
+        val name = project?.let { File(it).name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').take(40) + "-" + mark(it).take(4) } ?: "general"
+        return File(work, name)
+    }
+
+    /** A short name for a path, the same every time. */
+    private fun mark(path: String) = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
+    /** The terminal of [agent] on [project] - null for a plain shell - the one open if there is one, with the door open for it. Off the main thread. */
+    fun open(agent: Agent?, project: String?): LinuxSession {
+        val key = key(agent?.id ?: SHELL, project)
+        _state.value.sessions[key]?.takeIf { it.running.value }?.let { return it }
+        val folder = if (agent == null) work else folder(project)
+        val env = ready(folder)
         // An agent that ends leaves its last words and a shell to read them in.
         val command = agent?.let { "${it.command}; echo; exec bash -l" } ?: "exec bash -l"
-        val env = mapOf("CORTE_MCP_URL" to at.address, "CORTE_MCP_TOKEN" to at.token, "CORTE_TRABAJO" to work.absolutePath)
-        val session = LinuxSession(id, scope, tmp) { size, pid, columns, rows ->
-            proot.terminal(command, work.absolutePath, env, size, pid, columns, rows)
+        val session = LinuxSession(agent?.id ?: SHELL, scope, tmp) { size, pid, columns, rows ->
+            proot.terminal(command, folder.absolutePath, env, size, pid, columns, rows)
         }
-        _state.update { it.copy(sessions = it.sessions + (id to session)) }
+        _state.update { it.copy(sessions = it.sessions + (key to session)) }
         return session
     }
 
     fun close(session: LinuxSession) {
         session.end()
         _state.update { it.copy(sessions = it.sessions.filterValues { open -> open !== session }) }
+    }
+
+    /** The conversations, by the file each is kept in. */
+    private val chats = HashMap<File, Chat>()
+    private val talks = File(context.filesDir, "chats")
+
+    private fun kept(agentId: String, project: String?) = File(talks, "${mark(project.orEmpty())}-$agentId.json")
+
+    /** The conversation with [agent] about [project]: the one there was, or a new one. Off the main thread. */
+    fun chat(agent: Agent, project: String?): Chat = synchronized(chats) {
+        chats.getOrPut(kept(agent.id, project)) {
+            Chat(agent, project, kept(agent.id, project), scope) { request, session, begins ->
+                val talk = agent.talk ?: throw IOException("no chat for ${agent.id}")
+                val folder = folder(project)
+                // An animation takes minutes: Claude Code would not wait for a command that long.
+                val env = ready(folder) + mapOf(
+                    "CORTE_PEDIDO" to request, "CORTE_SESION" to session,
+                    "NO_COLOR" to "1", "BASH_DEFAULT_TIMEOUT_MS" to "1200000", "BASH_MAX_TIMEOUT_MS" to "3600000",
+                )
+                // What proot itself runs on is not for the programs in there.
+                proot.start("unset LD_LIBRARY_PATH; exec </dev/null; ${if (begins) talk.begin else talk.resume}", folder.absolutePath, env)
+            }
+        }
+    }
+
+    /** The agent last spoken with about [project], if it is still there. */
+    fun last(project: String?): Agent? = Agents.known
+        .filter { it.talk != null && it.id in _state.value.agents && kept(it.id, project).exists() }
+        .maxByOrNull { kept(it.id, project).lastModified() }
+
+    /** Whether something was begun with [agent] about [project], to go on with. */
+    fun underway(agent: Agent, project: String?): Boolean =
+        if (agent.talk != null) kept(agent.id, project).exists() else _state.value.sessions[key(agent.id, project)]?.running?.value == true
+
+    /** Whether [agent] has no account yet, as far as can be told from outside. */
+    fun accountless(agent: Agent): Boolean {
+        val places = agent.talk?.account.orEmpty()
+        return places.isNotEmpty() && places.none { File(rootfs, "root/$it").exists() }
+    }
+
+    /** A project that is no more takes its conversations with it. */
+    fun forget(project: String) {
+        synchronized(chats) {
+            for (agent in Agents.known) chats.remove(kept(agent.id, project))?.end()
+        }
+        for (agent in Agents.known) kept(agent.id, project).delete()
+        _state.value.sessions.filterKeys { it.endsWith("|$project") }.values.forEach(::close)
     }
 
     /** Adds an agent of the person's own. */
@@ -282,6 +351,10 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
     fun remove() {
         if (busy) return
         _state.value.sessions.values.forEach { it.end() }
+        // Every conversation known, open since the app began or not: their agents forget them.
+        for (agent in Agents.known) talks.listFiles().orEmpty().filter { it.name.endsWith("-${agent.id}.json") }.forEach { file ->
+            synchronized(chats) { chats[file] }?.lose() ?: runCatching { file.writeText(JSONObject(file.readText()).put("session", "").toString()) }
+        }
         _state.update { it.copy(sessions = emptyMap(), installing = "", step = t(R.string.phoneAgents_removing), error = null) }
         scope.launch(Dispatchers.IO) {
             ready.delete()
@@ -297,14 +370,14 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         folder.delete()
     }
 
-    private companion object {
-        const val TAG = "corte-linux"
+    companion object {
+        private const val TAG = "corte-linux"
         const val SHELL = "shell"
 
         /** The animations' files that are Corte's, new with every version. */
-        val OURS = listOf("corte-anima", "telefono.cjs", "hoja.cjs", "src/index.ts", "src/corte")
-        const val IMAGES = "https://images.linuxcontainers.org"
-        const val RELEASE = "bookworm"
-        const val PACKAGES = "bash ca-certificates curl wget git nano less unzip xz-utils python3 tar coreutils procps"
+        private val OURS = listOf("corte-anima", "telefono.cjs", "hoja.cjs", "src/index.ts", "src/corte")
+        private const val IMAGES = "https://images.linuxcontainers.org"
+        private const val RELEASE = "bookworm"
+        private const val PACKAGES = "bash ca-certificates curl wget git nano less unzip xz-utils python3 tar coreutils procps"
     }
 }

@@ -303,7 +303,7 @@ enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 10
 tap IA; shot 3 agentes-lista
-list="OpenCode"; [ "$api" -ge 33 ] && [ "${GITHUB_REF_NAME:-main}" = main ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Grok"
+list="OpenCode"; [ "$api" -ge 33 ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Grok"
 IFS='|' read -ra wanted <<< "$list"
 for agent in "${wanted[@]}"; do
   began=$(date +%s); at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
@@ -358,18 +358,37 @@ try:
 except Exception as error: print("animation: failed:", error)
 PY
 tap Cerrar; sleep 2
+# The chat. OpenCode's free model needs no account: what it is told in one
+# project it knows in the next message, does not know in another project,
+# and finds again when one comes back to the first.
+go() { at=$(spot "$1"); [ -z "$at" ] && { adb shell input swipe 540 900 540 1900 400; sleep 1; at=$(spot "$1"); }; [ -n "$at" ] && adb shell input tap 930 "${at#* }"; sleep 4; }
+send() { tap 'Escribe lo que quieres'; sleep 2; adb shell "input text '$1'"; sleep 1; tap Enviar; sleep 3; }
+answered() { for _ in $(seq 1 "$1"); do [ -z "$(spot Detener)" ] && return; sleep 5; done; echo "still answering"; }
+project() { adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/$1"; sleep 10; tap IA; sleep 5; }
+go OpenCode; shot 2 chat-nuevo; says | head -30
+send 'Recuerda%sel%snumero%s47.%sResponde%ssolo:%slisto'; shot 1 chat-pensando; answered 30; keys_away; shot 1 chat-1; echo "chat first:"; says | head -20
+send 'Que%snumero%ste%sdije?%sResponde%ssolo%sel%snumero'; answered 30; keys_away; shot 1 chat-2; echo "chat second, knows 47:"; says | head -20
+if [ "$api" -ge 33 ]; then
+  project silencios; shot 1 chat-otro-lista; go OpenCode
+  send 'Que%snumero%ste%sdije?%sSi%sno%slo%ssabes%sdi:%sno%sse'; answered 30; keys_away; shot 1 chat-otro; echo "chat of another project, does not know it:"; says | head -20
+fi
+project smoke; shot 1 chat-vuelta; echo "chat after a restart, straight to it:"; says | head -20
+send 'Escribe%suna%slista%sde%s300%sanimales'; sleep 6; tap Detener; sleep 5; keys_away; shot 1 chat-detenido; echo "chat stopped:"; says | tail -8
+tap Director; sleep 2; shot 1 chat-director-1; keys_away; tap Enviar
+for n in 2 3 4 5 6 7 8; do shot 45 "chat-director-$n"; [ -z "$(spot Detener)" ] && break; done; answered 60; shot 1 chat-director-fin; echo "director:"; says | tail -60
+adb logcat -d | grep -E "agent:|agent.call|chat:" | tail -25; tap 'Ver video'; shot 4 chat-video; tap IA; sleep 3; shot 1 chat-de-vuelta
+tap 'Más opciones'; sleep 1; shot 1 chat-menu; tap 'Nueva conversación'; sleep 2; shot 1 chat-borrado
+# The rest have no account here: the chat says so, and leads to where one signs in.
 for agent in "${wanted[@]}"; do
-  [ -n "$(spot 'Ver video')" ] && { tap Cerrar; sleep 2; }
-  [ -z "$(spot "$agent")" ] && { adb shell input swipe 540 900 540 1900 400; sleep 1; }
-  at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
-  shot 25 "agente-${agent%% *}"; echo "opened $agent:"; says | head -25
-  [ "$agent" = OpenCode ] && { tap 'Director'; shot 3 peticiones; says | head -30
-    # Its free model needs no account: the whole way, from a request to the video.
-    tap ⏎; for n in 1 2 3 4 5 6 7; do shot 60 "pedido-$n"; done; says | tail -60
-    adb logcat -d | grep -E "agent:|agent.call" | tail -15; tap 'Ver video'; shot 4 pedido-video; tap IA; sleep 3; }
-  [ "$agent" = "Gemini CLI" ] && { adb shell input keyevent KEYCODE_ESCAPE; sleep 1; }
-  tap Cerrar; sleep 2
+  [ "$agent" = OpenCode ] && continue
+  tap Atrás; sleep 2; go "$agent"; echo "chat of $agent:"; says | head -8
+  send 'hola'; answered 24; keys_away; shot 1 "chat-${agent%% *}"; says | tail -14
+  tap 'Entrar a mi cuenta'; shot 25 "cuenta-${agent%% *}"; says | head -12; tap Cerrar; sleep 3
 done
+# One that Corte does not know: its terminal, as before.
+tap Atrás; sleep 2; for _ in 1 2 3; do [ -n "$(spot 'Otro agente')" ] && break; adb shell input swipe 540 1400 540 500 400; sleep 1; done
+tap 'Otro agente'; sleep 2; tap Nombre; adb shell input text Mio; tap 'Comando para instalarlo'; adb shell input text true; tap 'Comando para abrirlo'; adb shell input text nano; sleep 1; shot 1 otro-1
+tap Instalar; sleep 8; keys_away; go Mio; shot 8 otro-2; echo "another agent, in its terminal:"; says | head -12; tap Cerrar; sleep 2
 adb logcat -d | grep -E "corte-linux|AndroidRuntime: [A-Z]+ EXCEPTION|FATAL EXCEPTION|Fatal signal" | tail -20
 adb shell run-as $package true 2>/dev/null; adb shell df -h /data | tail -1
 adb shell am force-stop $package

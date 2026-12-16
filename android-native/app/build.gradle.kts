@@ -103,6 +103,9 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.15.0@aar")
     // Unpacks the agents' Linux, which comes as .tar.xz.
     implementation("org.tukaani:xz:1.10")
+    testImplementation("junit:junit:4.13.2")
+    // Android's own, which a test off the phone has only the names of.
+    testImplementation("org.json:json:20240303")
 }
 
 // The app's words: the same locale files the desktop reads

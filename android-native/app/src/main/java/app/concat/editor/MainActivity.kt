@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
                         tool = null
                     }, startTool = tool, onAgents = { agents = true })
                 }
-                if (agents) AgentsScreen(editing = path != null, onBack = { agents = false })
+                if (agents) AgentsScreen(project = path, onBack = { agents = false })
             }
         }
     }

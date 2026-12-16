@@ -239,7 +239,10 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                     app.api.close(project.path, save = false)
                 } catch (_: Exception) {
                 }
-                withContext(Dispatchers.IO) { File(project.path).deleteRecursively() }
+                withContext(Dispatchers.IO) {
+                    File(project.path).deleteRecursively()
+                    app.linux.forget(project.path)
+                }
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
             }

@@ -226,6 +226,7 @@ jobs:
             android-native/build-rust.sh release ${{ matrix.target }}
             cd android-native
             ./gradlew --no-daemon assembleRelease -Pabis=${{ matrix.android_abi }} ${{ !matrix.ship && '-Psmoke=true' || '' }}
+            ${{ matrix.ship && 'true' || './gradlew --no-daemon testReleaseUnitTest -Pabis=x86_64 -Psmoke=true' }}
           } 2>&1 | tee src/build.log
           ls -l "$APK"
 
