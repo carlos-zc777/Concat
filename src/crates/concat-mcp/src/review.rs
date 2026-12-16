@@ -510,7 +510,10 @@ pub(crate) fn scenes(arguments: &Value, backend: &mut dyn Backend) -> Result<Val
             let close = look(backend, &file, left, right, CLOSE)?;
             if let Some(step) = cut_in(&close) {
                 let fine = (right - left) / f64::from(CLOSE);
-                let at = on_timeline(left + fine * (step as f64 + 1.0));
+                // A tile is the first frame at or past the middle of its
+                // slice, so the new shot starts on the frame after that.
+                let seen_at = left + fine * (step as f64 + 1.5);
+                let at = on_timeline((seen_at * fps - 1e-6).ceil() / fps);
                 let at = (at * fps).round() / fps;
                 if cuts.last().is_none_or(|before| at - before > 2.0 / fps) {
                     cuts.push(at);
@@ -534,7 +537,7 @@ pub(crate) fn scenes(arguments: &Value, backend: &mut dyn Backend) -> Result<Val
         "clip": id,
         "cuts": cuts.iter().map(|at| round(*at, 3)).collect::<Vec<_>>(),
         "longestShot": round(edges.windows(2).map(|pair| pair[1] - pair[0]).fold(0.0, f64::max), 2),
-        "note": "`cuts` are the seconds on the timeline where one shot becomes another: give them to clips_split, or look at each shot with preview_frame a little after its cut. A slow dissolve or a fast pan may be missed or taken for a cut.",
+        "note": "`cuts` are the seconds on the timeline where one shot becomes another: give them to clips_split, or look at each shot with preview_frame a little after its cut. They are right to about a frame. A slow dissolve or a fast pan may be missed or taken for a cut.",
     });
     if !done {
         out["next"] = json!(round(on_timeline(from), 3));

@@ -225,7 +225,8 @@ try:
     clips = (told(74, "timeline_read", {"path": edit}).get("timeline") or {})["clips"]
     told(75, "clip_update", {"path": edit, "clipId": clips[1]["id"], "patch": {"volume": 0.25}})
     told(76, "clips_move", {"path": edit, "moves": [{"clipId": clips[1]["id"], "start": 8.0, "trackId": clips[1]["track"]}]})
-    told(77, "title_add", {"path": edit, "start": 1.0, "duration": 2.0, "above": True, "style": {"content": "Un texto que se sale del cuadro", "fontSize": 0.1, "color": "#ffffff"}})
+    title = told(77, "title_add", {"path": edit, "start": 1.0, "duration": 2.0, "above": True, "style": {"content": "Un texto que se sale del cuadro", "fontSize": 0.1, "color": "#ffffff"}}).get("createdId")
+    told(83, "clip_transform", {"path": edit, "clipId": title, "offsetX": 0.45})
     began = time.time(); measured = told(78, "project_review", {"path": edit})
     print("agent project_review:", round(time.time() - began, 1), "s", {key: value for key, value in measured.items() if key != "note"})
     for clip in clips:
@@ -321,7 +322,7 @@ fi
 # Animations: Remotion installed by its button, a title made by it, and laid
 # over the video through the door to see that its background is clear.
 tap Cerrar; sleep 2; adb shell input swipe 540 1900 540 900 400; sleep 1
-began=$(date +%s); at=$(spot Animaciones); [ -n "$at" ] && adb shell input tap 930 "$((${at#* } + 60))"; shot 10 animaciones-instalando
+began=$(date +%s); at=$(spot Animaciones); [ -n "$at" ] && adb shell input tap 930 "$((${at#* } + 110))"; shot 10 animaciones-instalando
 for _ in $(seq 1 150); do says | grep -q '^Cancelar$' || break; sleep 6; done
 echo "animations: $(($(date +%s) - began)) s: $(says | grep -E 'No se pudo' | head -5)"; shot 1 animaciones-instaladas; says | grep -A2 Animaciones
 for _ in 1 2 3; do [ -n "$(spot Terminal)" ] && break; adb shell input swipe 540 1400 540 500 400; sleep 1; done
@@ -329,7 +330,6 @@ tap Terminal; sleep 8; tap teclado; sleep 2; enter 'clear;corte-anima%sTitulo%sp
 for _ in $(seq 1 60); do says | grep -qE 'fin[0-9]' && break; sleep 5; done; shot 1 animaciones-hecha; says | tail -14
 enter 'clear;corte-anima%s--hoja%s8%sCorte-Escena%shoja;corte-anima%s--solida%sCorte-Escena%sescena;echo%sfin$?'
 for _ in $(seq 1 90); do says | grep -qE 'fin[0-9]' && break; sleep 5; done; shot 1 animaciones-escena; says | tail -10
-adb pull "$files/IA/hoja.png" "$out/animacion-hoja.png" > /dev/null; adb pull "$files/IA/escena.mp4" "$out/animacion-escena.mp4" > /dev/null
 enter 'clear;du%s-sh%s/root/animaciones'; sleep 8; says | tail -3; adb shell ls -l "$files/IA"
 KEY="$key" PROJECT="$files/Concat/smoke" OUT="$out/animacion-encima.png" python3 - <<'PY'
 import base64, json, os, urllib.request
@@ -346,6 +346,17 @@ try:
     ask("clip_add", {"path": project, "mediaId": media, "trackId": lane, "start": 0.0})
     for part in ask("preview_frame", {"path": project, "time": 1.5}).get("content", []):
         if part.get("type") == "image": open(os.environ["OUT"], "wb").write(base64.b64decode(part["data"])); print("animation over the video: seen")
+    # What was made there, seen through the editor: only the app reads that folder.
+    made = ask("project_create", {"location": project.rsplit("/", 1)[0], "name": "animada", "video": {"width": 1080, "height": 1920, "rateNum": 30, "rateDen": 1}}).get("structuredContent") or {}
+    other = made.get("path") or project.rsplit("/", 1)[0] + "/animada"
+    work = project.rsplit("/Concat/", 1)[0] + "/IA/"
+    ids = [(ask("media_import", {"path": other, "file": work + name}).get("structuredContent") or {}).get("createdId") for name in ("hoja.png", "escena.mp4")]
+    ask("clips_add_sequence", {"path": other, "mediaIds": ids, "start": 0.0})
+    for at, name in ((1.0, "hoja"), (6.2, "escena-1"), (9.5, "escena-2")):
+        for part in ask("preview_frame", {"path": other, "time": at}).get("content", []):
+            if part.get("type") == "image": open(os.environ["OUT"].replace("animacion-encima", "animacion-" + name), "wb").write(base64.b64decode(part["data"])); print("animation", name, "seen")
+    ask("project_close", {"path": other})
+    ask("project_open", {"path": project})
 except Exception as error: print("animation: failed:", error)
 PY
 tap Cerrar; sleep 2
@@ -356,7 +367,7 @@ for agent in "${wanted[@]}"; do
   shot 25 "agente-${agent%% *}"; echo "opened $agent:"; says | head -25
   [ "$agent" = OpenCode ] && { tap 'Director'; shot 3 peticiones; says | head -30
     # Its free model needs no account: the whole way, from a request to the video.
-    tap ⏎; for n in 1 2 3 4; do shot 60 "pedido-$n"; done; says | tail -40
+    tap ⏎; for n in 1 2 3 4 5 6 7; do shot 60 "pedido-$n"; done; says | tail -60
     adb logcat -d | grep -E "agent:|agent.call" | tail -15; tap 'Ver video'; shot 4 pedido-video; tap IA; sleep 3; }
   [ "$agent" = "Gemini CLI" ] && { adb shell input keyevent KEYCODE_ESCAPE; sleep 1; }
   tap Cerrar; sleep 2
