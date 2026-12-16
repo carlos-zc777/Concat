@@ -7,7 +7,9 @@ Uso:
   corte-anima <Composición> <nombre> [props en JSON]           video con fondo transparente (.mov)
   corte-anima --solida <Composición> <nombre> [props en JSON]  video con su propio fondo (.mp4)
   corte-anima --cuadro N <Composición> <nombre> [props]        solo el cuadro N, como imagen (.png)
+  corte-anima --hoja N <Composición> <nombre> [props]          N cuadros repartidos, juntos en una imagen (.png)
   corte-anima --lista                                          las composiciones que hay
+Las props pueden estar en un archivo: @/ruta/props.json
 Escribe la ruta del archivo en la última línea.
 FIN
 }
@@ -18,13 +20,15 @@ case "${1:-}" in
   --lista) exec npx --no-install remotion compositions src/index.ts --gl=angle --timeout=120000 ;;
   --solida) modo=solida; shift ;;
   --cuadro) modo=cuadro; cuadro=${2:?}; shift 2 ;;
+  --hoja) modo=hoja; cuadro=${2:?}; shift 2 ;;
   ""|-h|--help) uso; exit 0 ;;
 esac
 [ $# -ge 2 ] || { uso >&2; exit 2; }
 comp=$1; nombre=$(basename -- "$2"); nombre=${nombre%.*}; props=${3:-"{}"}
 destino=${CORTE_TRABAJO:-/root/animaciones/out}
 mkdir -p out "$destino"
-echo "$props" > out/props.json
+case "$props" in @*) cp -f -- "${props#@}" out/props.json ;; *) printf '%s\n' "$props" > out/props.json ;; esac
+node -e 'JSON.parse(require("fs").readFileSync("out/props.json", "utf8"))' 2> /dev/null || { echo "Las props no son un JSON válido." >&2; exit 2; }
 comun=(src/index.ts "$comp")
 opciones=(--props=out/props.json --gl=angle --timeout=120000)
 # Dos a la vez: más calienta el teléfono y Android puede cerrar la app por memoria.
@@ -40,6 +44,9 @@ case $modo in
   cuadro)
     archivo=$nombre.png
     REMOTION_FONDO="#777777" npx --no-install remotion still "${comun[@]}" "out/$archivo" "${opciones[@]}" --frame="$cuadro" --image-format=png ;;
+  hoja)
+    archivo=$nombre.png
+    node hoja.cjs "$comp" out/props.json "$cuadro" "out/$archivo" ;;
 esac
 # La carpeta que Corte ve es más lenta: se escribe de una vez, al final.
 cp -f "out/$archivo" "$destino/$archivo"; rm -f "out/$archivo"

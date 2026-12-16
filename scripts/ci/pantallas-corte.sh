@@ -145,9 +145,11 @@ adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$fil
 sleep 10
 adb forward tcp:47321 tcp:47321
 ffmpeg -v error -y -f lavfi -i "sine=f=220:d=40" -f lavfi -i "sine=f=330:d=40" -filter_complex amix=inputs=2 -c:a aac /tmp/musica.m4a && adb push /tmp/musica.m4a "$files/musica.m4a" > /dev/null
+ffmpeg -v error -y -f lavfi -i testsrc2=s=540x960:r=30:d=2 -f lavfi -i mandelbrot=s=540x960:r=30 -f lavfi -i smptebars=s=540x960:r=30:d=2 -f lavfi -i "sine=f=300:d=7" -filter_complex \
+  "[0]setsar=1,format=yuv420p[a];[1]trim=duration=3,setpts=PTS-STARTPTS,setsar=1,format=yuv420p[b];[2]setsar=1,format=yuv420p[c];[a][b][c]concat=n=3:v=1:a=0[v]" -map "[v]" -map 3:a -t 7 -c:v libx264 -c:a aac /tmp/tomas.mp4 && adb push /tmp/tomas.mp4 "$files/tomas.mp4" > /dev/null
 [ -f /tmp/voz.mp4 ] && adb push /tmp/voz.mp4 "$files/voz.mp4" > /dev/null
 KEY="$key" PROJECT="$files/Concat/smoke" python3 - <<'PY'
-import json, os, urllib.request
+import json, os, time, urllib.request
 key, project = os.environ["KEY"], os.environ["PROJECT"]
 def post(message, token=key):
     request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps(message).encode(), {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Authorization": f"Bearer {token}"})
@@ -211,6 +213,26 @@ try:
     told(66, "edit_undo", {"path": quiet}); print("agent undo:", lane().get("duration"), len(lane().get("clips", [])), "clips")
     told(67, "project_close", {"path": quiet})
 except Exception as error: print("agent silences: failed:", repr(error))
+# The edit measured: the same three shots twice (cuts at 2 and 5 of 7
+# seconds), the second time four times quieter, a title past the edge, a
+# gap and a file never used.
+try:
+    made = told(70, "project_create", {"location": base + "/Concat", "name": "medido", "video": {"width": 540, "height": 960, "rateNum": 30, "rateDen": 1}})
+    edit = made.get("path") or base + "/Concat/medido"
+    shots = told(71, "media_import", {"path": edit, "file": base + "/tomas.mp4"}).get("createdId")
+    told(72, "media_import", {"path": edit, "file": base + "/musica.m4a"})
+    told(73, "clips_add_sequence", {"path": edit, "mediaIds": [shots, shots], "start": 0.0})
+    clips = (told(74, "timeline_read", {"path": edit}).get("timeline") or {})["clips"]
+    told(75, "clip_update", {"path": edit, "clipId": clips[1]["id"], "patch": {"volume": 0.25}})
+    told(76, "clips_move", {"path": edit, "moves": [{"clipId": clips[1]["id"], "start": 8.0, "trackId": clips[1]["track"]}]})
+    told(77, "title_add", {"path": edit, "start": 1.0, "duration": 2.0, "above": True, "style": {"content": "Un texto que se sale del cuadro", "fontSize": 0.1, "color": "#ffffff"}})
+    began = time.time(); measured = told(78, "project_review", {"path": edit})
+    print("agent project_review:", round(time.time() - began, 1), "s", {key: value for key, value in measured.items() if key != "note"})
+    for clip in clips:
+        began = time.time(); print("agent scenes_find:", told(79, "scenes_find", {"path": edit, "clipId": clip["id"]}).get("cuts"), round(time.time() - began, 1), "s")
+    print("agent scenes_find on one moving shot:", [told(80, "scenes_find", {"path": quiet_clip[0], "clipId": quiet_clip[1]}).get("cuts")] if (quiet_clip := (project, words and next((c["id"] for c in (told(81, "timeline_read", {"path": project}).get("timeline") or {}).get("clips", []) if c["kind"] == "video"), None))) and quiet_clip[1] else None)
+    told(82, "project_close", {"path": edit})
+except Exception as error: print("agent review: failed:", repr(error))
 # Music on a lane of its own, for the panel that lowers it under the voice.
 music = project.rsplit("/Concat/", 1)[0] + "/musica.m4a"
 def ask(id, name, arguments):
@@ -305,6 +327,9 @@ echo "animations: $(($(date +%s) - began)) s: $(says | grep -E 'No se pudo' | he
 for _ in 1 2 3; do [ -n "$(spot Terminal)" ] && break; adb shell input swipe 540 1400 540 500 400; sleep 1; done
 tap Terminal; sleep 8; tap teclado; sleep 2; enter 'clear;corte-anima%sTitulo%sprueba;echo%sfin$?'
 for _ in $(seq 1 60); do says | grep -qE 'fin[0-9]' && break; sleep 5; done; shot 1 animaciones-hecha; says | tail -14
+enter 'clear;corte-anima%s--hoja%s8%sCorte-Escena%shoja;corte-anima%s--solida%sCorte-Escena%sescena;echo%sfin$?'
+for _ in $(seq 1 90); do says | grep -qE 'fin[0-9]' && break; sleep 5; done; shot 1 animaciones-escena; says | tail -10
+adb pull "$files/IA/hoja.png" "$out/animacion-hoja.png" > /dev/null; adb pull "$files/IA/escena.mp4" "$out/animacion-escena.mp4" > /dev/null
 enter 'clear;du%s-sh%s/root/animaciones'; sleep 8; says | tail -3; adb shell ls -l "$files/IA"
 KEY="$key" PROJECT="$files/Concat/smoke" OUT="$out/animacion-encima.png" python3 - <<'PY'
 import base64, json, os, urllib.request
@@ -329,7 +354,7 @@ for agent in "${wanted[@]}"; do
   [ -z "$(spot "$agent")" ] && { adb shell input swipe 540 900 540 1900 400; sleep 1; }
   at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
   shot 25 "agente-${agent%% *}"; echo "opened $agent:"; says | head -25
-  [ "$agent" = OpenCode ] && { tap 'Revísalo'; sleep 2; tap 'Ponle subtítulos'; shot 3 peticiones; says | head -30
+  [ "$agent" = OpenCode ] && { tap 'Director'; shot 3 peticiones; says | head -30
     # Its free model needs no account: the whole way, from a request to the video.
     tap ⏎; for n in 1 2 3 4; do shot 60 "pedido-$n"; done; says | tail -40
     adb logcat -d | grep -E "agent:|agent.call" | tail -15; tap 'Ver video'; shot 4 pedido-video; tap IA; sleep 3; }

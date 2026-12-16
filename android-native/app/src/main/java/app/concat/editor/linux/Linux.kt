@@ -129,11 +129,11 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
             if (inside.isNotEmpty()) return inside.forEach { copy(if (path.isEmpty()) it else "$path/$it") }
             val file = File(home, path)
             // What an agent wrote there before stays.
-            if (file.exists() && path.startsWith("src/")) return
+            if (file.exists() && path.startsWith("src/") && OURS.none { path == it || path.startsWith("$it/") }) return
             file.parentFile?.mkdirs()
             context.assets.open("${Agents.ANIMATIONS_FOLDER}/$path").use { input -> file.outputStream().use { input.copyTo(it) } }
         }
-        if (all) copy("") else listOf("corte-anima", "telefono.cjs").forEach(::copy)
+        if (all) copy("") else OURS.forEach(::copy)
     }
 
     fun cancel() {
@@ -300,6 +300,9 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
     private companion object {
         const val TAG = "corte-linux"
         const val SHELL = "shell"
+
+        /** The animations' files that are Corte's, new with every version. */
+        val OURS = listOf("corte-anima", "telefono.cjs", "hoja.cjs", "src/index.ts", "src/corte")
         const val IMAGES = "https://images.linuxcontainers.org"
         const val RELEASE = "bookworm"
         const val PACKAGES = "bash ca-certificates curl wget git nano less unzip xz-utils python3 tar coreutils procps"

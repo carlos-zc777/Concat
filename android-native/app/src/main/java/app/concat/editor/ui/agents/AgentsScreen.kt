@@ -128,12 +128,13 @@ fun AgentsScreen(editing: Boolean, onBack: () -> Unit) {
 
 /** Things people ask for, written into the agent's line by a tap and sent by the person. */
 private val REQUESTS = listOf(
+    R.string.phoneRequests_director to R.string.phoneRequests_directorText,
+    R.string.phoneRequests_check to R.string.phoneRequests_checkText,
     R.string.phoneRequests_clean to R.string.phoneRequests_cleanText,
     R.string.phoneRequests_captions to R.string.phoneRequests_captionsText,
     R.string.phoneRequests_hook to R.string.phoneRequests_hookText,
     R.string.phoneRequests_zooms to R.string.phoneRequests_zoomsText,
     R.string.phoneRequests_chapters to R.string.phoneRequests_chaptersText,
-    R.string.phoneRequests_check to R.string.phoneRequests_checkText,
 )
 
 @Composable
