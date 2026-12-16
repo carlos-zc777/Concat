@@ -85,6 +85,10 @@ pub enum Action {
     Pauses,
     /// Stretches of a lane cut out, as [`crate::pauses`].
     LaneCut,
+    /// The edit measured, as [`crate::review`].
+    Review,
+    /// Where a clip's shots change, as [`crate::review`].
+    Scenes,
 }
 
 /// How a reply is shown to the agent.
@@ -519,6 +523,24 @@ pub fn catalogue() -> Vec<Tool> {
             action: Action::Pauses,
         },
         Tool {
+            name: "project_review",
+            title: "Measure the edit",
+            description: "Measures the edit as it stands, without changing it: how loud each clip is beside its lane (and the volume that would match it), stretches with no picture, stretches over 8 s where nothing changes, titles drawn past the frame, and media never used. Start here when asked to review, improve or find faults in a video, or what has not been used, before giving an opinion.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Review,
+        },
+        Tool {
+            name: "scenes_find",
+            title: "Find the shots",
+            description: "Where one shot becomes another inside a video clip: `cuts`, in seconds on the timeline, found by comparing its pictures. Use it to split a finished video into its shots, to judge its rhythm, or to know where to look with `preview_frame`. If it answers `state: partial`, call it again with `from` set to its `next`.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Scenes,
+        },
+        Tool {
             name: "lane_cut",
             title: "Cut stretches out",
             description: "Takes stretches of time out of one lane and closes the gaps, all in one undoable step: silences from `pauses_find`, or filler words and repeated takes from `speech_hear`. Give every range at once, at the times they have now; the tool works out how they shift. On the main lane the other lanes follow while the timeline's linkage is on (`timeline_linkage`). Times read before it no longer hold: read or hear again before another cut, and place captions after it.",
@@ -703,6 +725,8 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         Action::Hear => Some(crate::hear::schema()),
         Action::Pauses => Some(crate::pauses::find_schema()),
         Action::LaneCut => Some(crate::pauses::cut_schema()),
+        Action::Review => Some(crate::review::review_schema()),
+        Action::Scenes => Some(crate::review::scenes_schema()),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -815,6 +839,8 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         Action::PreviewFrame => preview(arguments, backend),
         Action::Hear => crate::hear::hear(&arguments, backend).map(Outcome::json),
         Action::Pauses => crate::pauses::find(&arguments, backend).map(Outcome::json),
+        Action::Review => crate::review::review(&arguments, backend).map(Outcome::json),
+        Action::Scenes => crate::review::scenes(&arguments, backend).map(Outcome::json),
         Action::LaneCut => {
             let request = crate::pauses::cut(&arguments, backend)?;
             let result = backend.call(request)?;
@@ -1195,6 +1221,8 @@ mod tests {
                 "speech_hear",
                 json!({ "path": "/tmp/Cut", "language": "es", "trackId": "t1" }),
             ),
+            ("project_review", json!({ "path": "/tmp/Cut" })),
+            ("scenes_find", json!({ "path": "/tmp/Cut", "clipId": "c1", "from": 12.5 })),
             ("pauses_find", json!({ "path": "/tmp/Cut", "longerThan": 0.5 })),
             (
                 "lane_cut",
@@ -1262,7 +1290,11 @@ mod tests {
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
                 Action::Mask => mask(sample.clone()),
                 // Composed of several; the first reads the project.
-                Action::Hear | Action::Pauses | Action::LaneCut => {
+                Action::Hear
+                | Action::Pauses
+                | Action::LaneCut
+                | Action::Review
+                | Action::Scenes => {
                     request("project.get", json!({ "path": sample["path"] }))
                 }
             };
