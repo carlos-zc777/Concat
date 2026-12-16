@@ -347,16 +347,14 @@ try:
     for part in ask("preview_frame", {"path": project, "time": 1.5}).get("content", []):
         if part.get("type") == "image": open(os.environ["OUT"], "wb").write(base64.b64decode(part["data"])); print("animation over the video: seen")
     # What was made there, seen through the editor: only the app reads that folder.
-    made = ask("project_create", {"location": project.rsplit("/", 1)[0], "name": "animada", "video": {"width": 1080, "height": 1920, "rateNum": 30, "rateDen": 1}}).get("structuredContent") or {}
-    other = made.get("path") or project.rsplit("/", 1)[0] + "/animada"
+    # Far down the same project, and undone: a new one would be the one an agent takes for the open one.
     work = project.rsplit("/Concat/", 1)[0] + "/IA/"
-    ids = [(ask("media_import", {"path": other, "file": work + name}).get("structuredContent") or {}).get("createdId") for name in ("hoja.png", "escena.mp4")]
-    ask("clips_add_sequence", {"path": other, "mediaIds": ids, "start": 0.0})
-    for at, name in ((1.0, "hoja"), (6.2, "escena-1"), (9.5, "escena-2")):
-        for part in ask("preview_frame", {"path": other, "time": at}).get("content", []):
+    ids = [(ask("media_import", {"path": project, "file": work + name}).get("structuredContent") or {}).get("createdId") for name in ("hoja.png", "escena.mp4")]
+    ask("clips_add_sequence", {"path": project, "mediaIds": ids, "start": 60.0})
+    for at, name in ((61.0, "hoja"), (66.2, "escena-1"), (69.5, "escena-2")):
+        for part in ask("preview_frame", {"path": project, "time": at}).get("content", []):
             if part.get("type") == "image": open(os.environ["OUT"].replace("animacion-encima", "animacion-" + name), "wb").write(base64.b64decode(part["data"])); print("animation", name, "seen")
-    ask("project_close", {"path": other})
-    ask("project_open", {"path": project})
+    for _ in range(3): ask("edit_undo", {"path": project})
 except Exception as error: print("animation: failed:", error)
 PY
 tap Cerrar; sleep 2
