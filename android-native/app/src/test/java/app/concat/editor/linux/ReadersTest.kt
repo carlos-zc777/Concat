@@ -42,6 +42,14 @@ class ReadersTest {
     }
 
     @Test
+    fun opencodeSpent() {
+        val line = """11:42:34.091 ERROR run=1 message="stream error" modelID=m error.error="AI_APICallError: Monthly usage limit reached. Resets in 3 days.""""
+        assertEquals("AI_APICallError: Monthly usage limit reached. Resets in 3 days.", Readers.opencodeSpent(line))
+        assertEquals(null, Readers.opencodeSpent(line.replace("modelID", "small=true modelID")))
+        assertEquals(null, Readers.opencodeSpent("ERROR message=\"stream error\" error.error=\"socket closed\""))
+    }
+
+    @Test
     fun codex() {
         val all = heard(
             Readers::codex,

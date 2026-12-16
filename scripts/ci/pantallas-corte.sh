@@ -363,7 +363,7 @@ tap Cerrar; sleep 2
 # and finds again when one comes back to the first.
 go() { at=$(spot "$1"); [ -z "$at" ] && { adb shell input swipe 540 900 540 1900 400; sleep 1; at=$(spot "$1"); }; [ -n "$at" ] && adb shell input tap 930 "${at#* }"; sleep 4; }
 send() { tap 'Escribe lo que quieres'; sleep 2; adb shell "input text '$1'"; sleep 1; tap Enviar; sleep 3; }
-answered() { for _ in $(seq 1 "$1"); do [ -z "$(spot Detener)" ] && return; sleep 5; done; echo "still answering"; }
+answered() { for _ in $(seq 1 "$1"); do [ -z "$(spot Detener)" ] && return; sleep 5; done; echo "still answering"; shot 1 "espera-$(date +%s)"; tap Detener; sleep 4; }
 project() { adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/$1"; sleep 10; tap IA; sleep 5; }
 go OpenCode; shot 2 chat-nuevo; says | head -30
 send 'Recuerda%sel%snumero%s47.%sResponde%ssolo:%slisto'; shot 1 chat-pensando; answered 30; keys_away; shot 1 chat-1; echo "chat first:"; says | head -20

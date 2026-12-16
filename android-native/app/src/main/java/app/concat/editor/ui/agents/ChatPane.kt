@@ -99,7 +99,7 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
                 Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), state = list, reverseLayout = true,
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
             ) {
-                if (since != null) item { Waiting(since, state.said.lastOrNull()) }
+                if (since != null) item { Waiting(since, state.heard, state.said.lastOrNull()) }
                 val newest = state.said.lastOrNull()
                 items(state.said.asReversed()) { one ->
                     // What it is doing right now is said by the line that waits.
@@ -181,7 +181,7 @@ private fun Welcome(agent: String, requests: List<Pair<String, String>>, onWrite
 
 /** What it is doing, and for how long it has been at it. */
 @Composable
-private fun Waiting(since: Long, last: Said?) {
+private fun Waiting(since: Long, heard: Long, last: Said?) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(since) {
         while (true) {
@@ -191,9 +191,13 @@ private fun Waiting(since: Long, last: Said?) {
     }
     val seconds = ((now - since) / 1000).coerceAtLeast(0)
     val doing = if (last?.who == Who.Step) stepName(last.text) else stringResource(R.string.phoneChat_thinking)
-    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        CircularProgressIndicator(Modifier.size(16.dp), color = ConcatColors.accent, strokeWidth = 2.dp)
-        Text("$doing · ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", color = ConcatColors.fgMuted, fontSize = 13.sp)
+    Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = ConcatColors.accent, strokeWidth = 2.dp)
+            Text("$doing · ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", color = ConcatColors.fgMuted, fontSize = 13.sp)
+        }
+        // A tool may take as long as it needs; words do not.
+        if (last?.who != Who.Step && now - heard > 120_000) Text(stringResource(R.string.phoneChat_quiet), color = ConcatColors.fgDim, fontSize = 12.sp)
     }
 }
 
@@ -221,13 +225,19 @@ private fun Line(one: Said, onAccount: () -> Unit) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ConcatColors.launchPanel).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val account = ACCOUNT.containsMatchIn(one.text)
-            Text(stringResource(if (account) R.string.phoneChat_noAccount else R.string.phoneChat_trouble), color = ConcatColors.warn, fontSize = 14.sp)
+            val account = ACCOUNT.containsMatchIn(one.text) && !LIMIT.containsMatchIn(one.text)
+            Text(stringResource(when {
+                LIMIT.containsMatchIn(one.text) -> R.string.phoneChat_limit
+                account -> R.string.phoneChat_noAccount
+                else -> R.string.phoneChat_trouble
+            }), color = ConcatColors.warn, fontSize = 14.sp)
             SelectionContainer { Text(one.text, color = ConcatColors.fgMuted, fontSize = 12.sp) }
             if (account) GhostButton(stringResource(R.string.phoneChat_account), onAccount, height = 36.dp)
         }
     }
 }
+
+private val LIMIT = Regex("(?i)limit reached|limit exceeded|usage limit|rate.?limit|quota|hit your .{0,20}limit|credit balance")
 
 /** Troubles that end by signing in. */
 private val ACCOUNT = Regex("(?i)log ?in\\b|logged|\\bsign(ed)? in|\\bauth|api.?key|unauthorized|credential|\\b401\\b")

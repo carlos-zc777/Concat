@@ -41,6 +41,8 @@ class Talk(
     val named: Boolean = false,
     /** Where its account is once there is one, in the Linux's home; none for an agent that works without. */
     val account: List<String> = emptyList(),
+    /** What in its log means that it will not answer, for one that would wait in silence; null for the rest. */
+    val hopeless: (String) -> String? = { null },
     /** Makes of each line what it means. */
     val read: (JSONObject) -> List<Heard>,
 )
@@ -120,6 +122,11 @@ object Readers {
         }
         return session(line.text("sessionID")) + rest
     }
+
+    private val SPENT = Regex("stream error.*?error=\"([^\"]*(?:limit reached|limit exceeded|quota)[^\"]*)", RegexOption.IGNORE_CASE)
+
+    /** Its version 1, once its free or paid use is spent, sleeps until there is more, days if need be, and says so only in its log. */
+    fun opencodeSpent(log: String): String? = if ("small=true" in log) null else SPENT.find(log)?.groupValues?.get(1)
 
     fun grok(line: JSONObject): List<Heard> = when (line.text("type")) {
         "text" -> line.text("data")?.let { listOf(Heard.Words(it)) }.orEmpty()

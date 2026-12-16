@@ -23,6 +23,8 @@ data class ChatState(
     val said: List<Said> = emptyList(),
     /** When the answer being waited for was asked for, or null. */
     val since: Long? = null,
+    /** When the agent last let anything be known. */
+    val heard: Long = 0,
 )
 
 /**
@@ -69,7 +71,7 @@ class Chat internal constructor(
     fun ask(words: String) {
         if (words.isBlank() || _state.value.since != null) return
         stopping = false
-        _state.update { it.copy(said = it.said + Said(Who.Me, words.trim()), since = System.currentTimeMillis()) }
+        _state.update { it.copy(said = it.said + Said(Who.Me, words.trim()), since = System.currentTimeMillis(), heard = System.currentTimeMillis()) }
         scope.launch(Dispatchers.IO) {
             keep()
             val trouble = runCatching {
@@ -104,7 +106,19 @@ class Chat internal constructor(
             if (line.isNotBlank()) tail += line.trim().take(400)
             while (tail.size > 6) tail.removeFirst()
         }
-        val errors = thread(isDaemon = true, name = "corte chat errors") { runCatching { running.errorStream.bufferedReader().forEachLine(::note) } }
+        var spent: String? = null
+        val errors = thread(isDaemon = true, name = "corte chat errors") { runCatching {
+                running.errorStream.bufferedReader().forEachLine { line ->
+                    note(line)
+                    talk.hopeless(line)?.let {
+                        if (spent == null) {
+                            spent = it
+                            halt(running)
+                        }
+                    }
+                }
+            }
+        }
         var trouble: String? = null
         var finished = false
         var something = false
@@ -114,6 +128,7 @@ class Chat internal constructor(
             running.inputStream.bufferedReader().forEachLine { line ->
                 val json = if (line.startsWith("{")) runCatching { JSONObject(line) }.getOrNull() else null
                 if (json == null) return@forEachLine note(line)
+                _state.update { it.copy(heard = System.currentTimeMillis()) }
                 for (heard in talk.read(json)) {
                     when (heard) {
                         is Heard.Session -> session = heard.id
@@ -145,6 +160,7 @@ class Chat internal constructor(
         if (stopping) return null
         val last = synchronized(tail) { tail.joinToString("\n") }
         return when {
+            spent != null -> spent
             // Some say it apart, and only that they failed in the answer.
             trouble != null -> if (!something && LOST.containsMatchIn(last)) last else trouble
             finished && something -> null

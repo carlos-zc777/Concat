@@ -45,7 +45,8 @@ object Agents {
         "--allowedTools mcp__corte Bash Read Edit Write Glob Grep WebSearch WebFetch Skill"
     private const val CODEX = "codex exec --json --skip-git-repo-check --sandbox danger-full-access -c 'mcp_servers.corte.default_tools_approval_mode=\"approve\"'"
     private const val GEMINI = "gemini --approval-mode yolo --output-format stream-json"
-    private const val OPENCODE = "OPENCODE_CONFIG=/root/.corte/opencode.json opencode run \$(opencode run --help 2>&1 | grep -o -m1 -e --standalone | head -1) --auto --format json"
+    private const val OPENCODE = "OPENCODE_CONFIG=/root/.corte/opencode.json opencode run " +
+        "\$(case \$(opencode --version) in 1.*) echo --print-logs --log-level ERROR;; *) echo --standalone;; esac) --auto --format json"
     private const val GROK = "grok --no-auto-update --always-approve --output-format streaming-json"
 
     val known = listOf(
@@ -86,7 +87,7 @@ object Agents {
             command = "OPENCODE_CONFIG=/root/.corte/opencode.json opencode",
             program = "opencode",
             // A server of its own, that ends with it: from its version 2 it asks for one, and before there was no other.
-            talk = OPENCODE.let { Talk("$it \"\$CORTE_PEDIDO\"", "$it --session \"\$CORTE_SESION\" \"\$CORTE_PEDIDO\"", read = Readers::opencode) },
+            talk = OPENCODE.let { Talk("$it \"\$CORTE_PEDIDO\"", "$it --session \"\$CORTE_SESION\" \"\$CORTE_PEDIDO\"", hopeless = Readers::opencodeSpent, read = Readers::opencode) },
         ),
         Agent(
             "grok", "Grok", "xAI",
