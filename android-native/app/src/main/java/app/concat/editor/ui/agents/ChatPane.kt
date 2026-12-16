@@ -107,7 +107,8 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
                 }
             }
         }
-        if (accountless && since == null) {
+        // Not twice, when its answer just said so.
+        if (accountless && since == null && state.said.lastOrNull()?.who != Who.Trouble) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp)).background(ConcatColors.launchPanel).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
