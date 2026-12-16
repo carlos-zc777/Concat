@@ -39,6 +39,8 @@ class Chat internal constructor(
     private val scope: CoroutineScope,
     /** Runs the agent on a request, going on with a session or beginning it. */
     private val run: (request: String, session: String, begins: Boolean) -> Process,
+    /** Where a running agent leaves its number, to end it by. */
+    private val pid: File,
 ) {
     private var session: String? = null
     @Volatile private var process: Process? = null
@@ -77,6 +79,7 @@ class Chat internal constructor(
                 if (first != null && before != null && !stopping && LOST.containsMatchIn(first)) answer(words.trim(), null) else first
             }.getOrElse { it.message ?: it.toString() }
             process = null
+            pid.delete()
             Log.i(TAG, "chat: ${agent.id}: ${if (stopping) "stopped" else trouble?.take(300) ?: "answered"}")
             when {
                 stopping -> add(Said(Who.Stopped, ""))
@@ -95,7 +98,7 @@ class Chat internal constructor(
         val running = run("$about\n\n$words", name, going == null)
         process = running
         // Asked to stop while it was starting.
-        if (stopping) Proot.end(running)
+        if (stopping) halt(running)
         val tail = ArrayDeque<String>()
         fun note(line: String) = synchronized(tail) {
             if (line.isNotBlank()) tail += line.trim().take(400)
@@ -185,7 +188,14 @@ class Chat internal constructor(
     fun stop() {
         if (_state.value.since == null) return
         stopping = true
-        process?.let { thread(isDaemon = true) { Proot.end(it) } }
+        process?.let { thread(isDaemon = true) { halt(it) } }
+    }
+
+    private fun halt(running: Process) {
+        // Just started, it may not have said its number yet.
+        for (turn in 1..10) if (pid.length() == 0L) Thread.sleep(100)
+        runCatching { pid.readText().trim().toInt() }.getOrNull()?.let(Proot::endTree)
+        Proot.end(running)
     }
 
     /** A new conversation, with nothing of this one in it. */

@@ -297,7 +297,9 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
     /** The conversation with [agent] about [project]: the one there was, or a new one. Off the main thread. */
     fun chat(agent: Agent, project: String?): Chat = synchronized(chats) {
         chats.getOrPut(kept(agent.id, project)) {
-            Chat(agent, project, kept(agent.id, project), scope) { request, session, begins ->
+            val pid = File(tmp, "chat-${mark(project.orEmpty())}-${agent.id}.pid")
+            Chat(agent, project, kept(agent.id, project), scope, pid = pid, run = { request, session, begins ->
+                pid.delete()
                 val talk = agent.talk ?: throw IOException("no chat for ${agent.id}")
                 val folder = folder(project)
                 // An animation takes minutes: Claude Code would not wait for a command that long.
@@ -306,8 +308,8 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
                     "NO_COLOR" to "1", "BASH_DEFAULT_TIMEOUT_MS" to "1200000", "BASH_MAX_TIMEOUT_MS" to "3600000",
                 )
                 // What proot itself runs on is not for the programs in there.
-                proot.start("unset LD_LIBRARY_PATH; exec </dev/null; ${if (begins) talk.begin else talk.resume}", folder.absolutePath, env)
-            }
+                proot.start("echo \$\$ > /tmp/${pid.name}; unset LD_LIBRARY_PATH; exec </dev/null; ${if (begins) talk.begin else talk.resume}", folder.absolutePath, env)
+            })
         }
     }
 

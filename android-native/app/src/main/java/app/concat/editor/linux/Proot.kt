@@ -132,6 +132,27 @@ internal class Proot(
             if (!runCatching { process.waitFor(800, TimeUnit.MILLISECONDS) }.getOrDefault(false)) process.destroyForcibly()
         }
 
+        /**
+         * Ends the program numbered [pid] and whatever it started. proot asked
+         * to end may be made to before it has ended what runs under it, which
+         * would then go on with nobody to hear it.
+         */
+        fun endTree(pid: Int) {
+            if (pid <= 1) return
+            val parents = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.mapNotNull { one ->
+                // "12 (its name) S 11 ...": the name may have anything in it.
+                val stat = runCatching { File("/proc/$one/stat").readText() }.getOrNull() ?: return@mapNotNull null
+                stat.substringAfterLast(") ").split(' ').getOrNull(1)?.toIntOrNull()?.let { one to it }
+            }
+            val all = linkedSetOf(pid)
+            var size = 0
+            while (all.size > size) {
+                size = all.size
+                parents.forEach { (one, parent) -> if (parent in all) all += one }
+            }
+            all.forEach { android.os.Process.killProcess(it) }
+        }
+
         private val BRIDGE = """
             |import base64, errno, fcntl, os, pty, select, signal, struct, termios
             |cmd = base64.b64decode('@COMMAND@').decode()

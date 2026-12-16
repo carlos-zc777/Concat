@@ -373,7 +373,7 @@ if [ "$api" -ge 33 ]; then
   send 'Que%snumero%ste%sdije?%sSi%sno%slo%ssabes%sdi:%sno%sse'; answered 30; keys_away; shot 1 chat-otro; echo "chat of another project, does not know it:"; says | head -20
 fi
 project smoke; shot 1 chat-vuelta; echo "chat after a restart, straight to it:"; says | head -20
-send 'Escribe%suna%slista%sde%s300%sanimales'; sleep 6; tap Detener; sleep 5; keys_away; shot 1 chat-detenido; echo "chat stopped:"; says | tail -8
+send 'Escribe%suna%slista%sde%s300%sanimales'; sleep 15; tap Detener; sleep 4; keys_away; adb logcat -d | grep -E "chat: .*(stopped|answered)" | tail -1; adb shell date; echo "still running: $(adb shell ps -A | grep -c '[o]pencode')"; shot 1 chat-detenido; echo "chat stopped:"; says | tail -8
 tap Director; sleep 2; shot 1 chat-director-1; keys_away; tap Enviar
 for n in 2 3 4 5 6 7 8; do shot 45 "chat-director-$n"; [ -z "$(spot Detener)" ] && break; done; answered 60; shot 1 chat-director-fin; echo "director:"; says | tail -60
 adb logcat -d | grep -E "agent:|agent.call|chat:" | tail -25; tap 'Ver video'; shot 4 chat-video; tap IA; sleep 3; shot 1 chat-de-vuelta
