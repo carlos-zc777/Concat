@@ -20,6 +20,7 @@
 pub mod backend;
 mod hear;
 mod pauses;
+mod auto;
 mod polish;
 pub mod protocol;
 mod review;

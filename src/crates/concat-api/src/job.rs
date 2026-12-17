@@ -67,6 +67,10 @@ impl Book {
                 status.stage = Some("cutout".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
+            Event::TaskProgress { task, fetching, fraction, .. } => {
+                status.stage = Some(if *fetching { "download".to_owned() } else { task.clone() });
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
             Event::StabilizeProgress { fraction, .. } => {
                 status.stage = Some("stabilize".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
@@ -110,7 +114,8 @@ impl Book {
             | Event::PausesFailed { error, .. }
             | Event::FillersFailed { error, .. }
             | Event::CutoutFailed { error, .. }
-            | Event::MeasureFailed { error, .. } => {
+            | Event::MeasureFailed { error, .. }
+            | Event::TaskFailed { error, .. } => {
                 status.state = if error.code == ErrorCode::Cancelled {
                     JobState::Cancelled
                 } else {
@@ -130,7 +135,8 @@ impl Book {
             Event::CaptionsDone { .. } | Event::ModelsDone { .. } | Event::PausesDone { .. }
             | Event::FillersDone { .. }
             | Event::CutoutDone { .. }
-            | Event::MeasureDone { .. } => {
+            | Event::MeasureDone { .. }
+            | Event::TaskDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
             }
@@ -200,6 +206,17 @@ impl Book {
     /// How many jobs are running: begun and not yet finished.
     pub(crate) fn running(&self) -> usize {
         self.inner().running.len()
+    }
+
+    /// Raises one running job's stop flag; false when it is not running.
+    pub(crate) fn cancel(&self, job: &str) -> bool {
+        match self.inner().running.get(job) {
+            Some(flag) => {
+                flag.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Raises every running job's stop flag. How many there were.

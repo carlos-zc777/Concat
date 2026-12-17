@@ -598,6 +598,56 @@ pub enum Request {
         #[serde(default)]
         colour: Vec<String>,
     },
+    /// Sets the voice apart from the noise in every file a clip asks it of
+    /// (`setClipVoice`), as a job: [`Event::TaskProgress`] as it goes,
+    /// ending in [`Event::TaskDone`] or [`Event::TaskFailed`]. The clips
+    /// play as recorded until then. What was done before is kept.
+    #[serde(rename = "voice.clean")]
+    VoiceClean {
+        /// The project folder.
+        path: String,
+    },
+    /// Finds where to slide each clip so that the person in it stays in the
+    /// frame when the clip fills it: a job ending in [`Event::TaskDone`],
+    /// whose `follow` has the keys. The clips are not touched.
+    #[serde(rename = "picture.follow")]
+    PictureFollow {
+        /// The project folder, its frame already the one wanted.
+        path: String,
+        /// The video and picture clips.
+        clip_ids: Vec<String>,
+    },
+    /// Finds the moments that would make the best covers: a job ending in
+    /// [`Event::TaskDone`], whose `covers` has them, the best first.
+    #[serde(rename = "cover.find")]
+    CoverFind {
+        /// The project folder.
+        path: String,
+        /// How many; 6 when absent.
+        #[serde(default)]
+        count: Option<u32>,
+    },
+    /// Stops a job of `voice.clean`, `picture.follow` or `cover.find`.
+    #[serde(rename = "task.cancel")]
+    TaskCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// Makes a project of its own, beside this one and open, out of one
+    /// stretch of the timeline: what a Short cut from a long video is. This
+    /// project is not touched; both read the same files. Answers with the
+    /// new project's folder and frame.
+    #[serde(rename = "project.extract")]
+    ProjectExtract {
+        /// The project folder.
+        path: String,
+        /// The new project's name; a number is added to one that is taken.
+        name: String,
+        /// Where the stretch starts, in seconds.
+        start: f64,
+        /// Where it ends.
+        end: f64,
+    },
     /// Points a clip at the reversed copy [`Event::ReverseDone`] named, its
     /// in-point at the copy's start: one undo step. Refused when the clip
     /// has moved on its file since the reverse began - the copy then covers
@@ -1192,6 +1242,43 @@ pub struct ClipLook {
     pub params: BTreeMap<String, f64>,
 }
 
+/// A place for a clip at a moment of it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowKey {
+    /// `0..=1` into the clip.
+    pub at: f64,
+    /// Its `offsetX` there.
+    pub value: f64,
+}
+
+/// How a clip that fills the frame follows the person in it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipFollow {
+    /// The clip.
+    pub clip_id: String,
+    /// Whether somebody was found in it. Without anybody it stays centred.
+    pub person: bool,
+    /// Where it goes, in order; one key for a clip that stays put.
+    pub keys: Vec<FollowKey>,
+}
+
+/// A moment that would make a cover.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverMoment {
+    /// Seconds on the timeline.
+    pub time: f64,
+    /// How good it is beside the others, `0..=1`.
+    pub score: f64,
+    /// Whether somebody is in it.
+    pub person: bool,
+}
+
 /// One stretch of speech in a clip, in seconds into its own sound: over
 /// the clip's speed is seconds into the clip.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1624,6 +1711,46 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// A job of `voice.clean`, `picture.follow` or `cover.find` goes on.
+    #[serde(rename = "task.progress")]
+    TaskProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The method that began it.
+        task: String,
+        /// True while a model downloads, false while it runs.
+        fetching: bool,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// Such a job is over, and this is what it found.
+    #[serde(rename = "task.done")]
+    TaskDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The method that began it.
+        task: String,
+        /// What `picture.follow` found.
+        follow: Vec<ClipFollow>,
+        /// What `cover.find` found, the best first.
+        covers: Vec<CoverMoment>,
+    },
+    /// Such a job did not work. It is over.
+    #[serde(rename = "task.failed")]
+    TaskFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The method that began it.
+        task: String,
+        /// Why: [`ErrorCode::Cancelled`] when asked to stop.
+        error: ApiError,
+    },
     /// A stabilized clip's media is being measured ahead of an export.
     #[serde(rename = "stabilize.progress")]
     StabilizeProgress {
@@ -1900,6 +2027,9 @@ impl Event {
             | Event::CutoutFailed { job, .. }
             | Event::MeasureDone { job, .. }
             | Event::MeasureFailed { job, .. }
+            | Event::TaskProgress { job, .. }
+            | Event::TaskDone { job, .. }
+            | Event::TaskFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
             | Event::ExportProgress { job, .. }
             | Event::ExportDone { job, .. }

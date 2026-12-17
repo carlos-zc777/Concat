@@ -102,6 +102,12 @@ impl Cutouts {
         self.gate.cancel();
     }
 
+    /// The models to oneself until what this answers is dropped; an error
+    /// while something else has them.
+    pub(crate) fn turn(&self) -> Result<crate::jobs::Job, String> {
+        self.gate.begin("person search")
+    }
+
     /// Whether a downloadable model is on disk.
     pub fn installed(&self, id: ModelId) -> bool {
         models::installed(&self.data, id)
@@ -143,7 +149,7 @@ impl Cutouts {
     /// The person model, or the compiled-in one when the download cannot
     /// happen: a cutout with no network is a worse cutout, not none. A
     /// download the person stopped is a cancel, and nothing stands in.
-    fn person_or_selfie(
+    pub(crate) fn person_or_selfie(
         &self,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(Progress),

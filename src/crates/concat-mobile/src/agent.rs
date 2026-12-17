@@ -73,6 +73,8 @@ impl Ended {
                 | Event::CutoutFailed { .. }
                 | Event::MeasureDone { .. }
                 | Event::MeasureFailed { .. }
+                | Event::TaskDone { .. }
+                | Event::TaskFailed { .. }
         ) {
             return;
         }

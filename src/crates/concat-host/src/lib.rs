@@ -58,6 +58,7 @@ pub mod session;
 pub mod sounds;
 pub mod srt;
 pub mod stabilize;
+pub mod study;
 pub mod templates;
 #[cfg(test)]
 mod test_doc;

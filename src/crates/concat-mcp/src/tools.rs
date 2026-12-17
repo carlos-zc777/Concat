@@ -91,6 +91,8 @@ pub enum Action {
     Scenes,
     /// One tap of the app's in one call, as [`crate::polish`].
     Polish(crate::polish::Polish),
+    /// What an edit does by itself, as [`crate::auto`].
+    Auto(crate::auto::Auto),
     /// The voices to read with, as [`crate::say`].
     Voices,
     /// Words read aloud, as [`crate::say`].
@@ -576,6 +578,42 @@ pub fn catalogue() -> Vec<Tool> {
             action: Action::Polish(crate::polish::Polish::Colour),
         },
         Tool {
+            name: "voice_clean",
+            title: "Clean the voice",
+            description: "Takes the noise (street, wind, hum, room) from under the voice in clips recorded in a bad place, by a model on the device, and leaves the voice as it is. `keep` is how much of the noise stays: a little sounds natural, 0 is a studio. It also takes away music: not for a clip whose own music matters. A few seconds a minute of sound; answers `running` with a `job` to call again with when it takes longer.",
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            action: Action::Auto(crate::auto::Auto::Voice),
+        },
+        Tool {
+            name: "reframe",
+            title: "Reframe, following the person",
+            description: "Turns the video to another `shape` (9:16 for Shorts, Reels and TikTok) with the clips filling the frame, each sliding to keep the person in it, found by a model on the device. A clip with nobody in it stays centred and is named in `nobody`: look at those with preview_frame. Titles and captions stay where they were: look at them too. Answers `running` with a `job` to call again with when it takes longer.",
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            action: Action::Auto(crate::auto::Auto::Reframe),
+        },
+        Tool {
+            name: "covers_find",
+            title: "Find covers",
+            description: "The moments of the video that would make the best cover, the best first: sharp, well lit, with somebody in them and unlike one another, each {time, score, person}. Look at them with preview_frame and set one with `edit_apply` {op: setCover, cover: {kind: frame, time}}.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Auto(crate::auto::Auto::Covers),
+        },
+        Tool {
+            name: "short_make",
+            title: "Make a Short of a stretch",
+            description: "Makes a project of its own out of one stretch of the timeline, vertical and following the person unless `shape` says otherwise, and leaves this one as it is. The person finds it in the app's list of projects. Choose `start` and `end` from what is said (`speech_hear`): a whole idea that hooks in its first seconds, 15 to 60 s long, cut in silences. Answers `running` with a `job` to call again with when it takes longer.",
+            read_only: false,
+            destructive: false,
+            idempotent: false,
+            action: Action::Auto(crate::auto::Auto::Short),
+        },
+        Tool {
             name: "support_pictures",
             title: "Ask for pictures",
             description: "Says where the video wants a picture or a clip over it to show what is being said (b-roll), for the person to choose: you cannot see their gallery. Each is {start, duration, what}; they find the list in the editor and pick one for each, which lands there by itself over the main picture and under the titles. Use it when asked for support pictures, or for points of an approved plan that need them. Do it after the cuts, as the times do not follow them. Without `pictures` it gives the list as it stands: the ones already picked are gone from it.",
@@ -790,6 +828,7 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         Action::Review => Some(crate::review::review_schema()),
         Action::Scenes => Some(crate::review::scenes_schema()),
         Action::Polish(what) => Some(crate::polish::schema(what)),
+        Action::Auto(what) => Some(crate::auto::schema(what)),
         Action::Voices => Some(crate::say::voices_schema()),
         Action::Say => Some(crate::say::say_schema()),
         Action::Support => Some(crate::support::schema()),
@@ -908,6 +947,7 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         Action::Review => crate::review::review(&arguments, backend).map(Outcome::json),
         Action::Scenes => crate::review::scenes(&arguments, backend).map(Outcome::json),
         Action::Polish(what) => crate::polish::polish(what, &arguments, backend).map(Outcome::json),
+        Action::Auto(what) => crate::auto::auto(what, &arguments, backend).map(Outcome::json),
         Action::Voices => crate::say::voices(backend).map(Outcome::json),
         Action::Say => crate::say::say(&arguments, backend).map(Outcome::json),
         Action::Support => crate::support::pictures(&arguments, backend).map(Outcome::json),
@@ -1299,6 +1339,10 @@ mod tests {
             ("speech_say", json!({ "path": "/tmp/Cut", "text": "Hola a todos.", "voice": "phone", "start": 2.0 })),
             ("background_remove", json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "subject": "person" })),
             ("volume_match", json!({ "path": "/tmp/Cut", "voices": ["c1"], "music": ["c2"] })),
+            ("voice_clean", json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "keep": 0.1 })),
+            ("reframe", json!({ "path": "/tmp/Cut", "shape": "9:16" })),
+            ("covers_find", json!({ "path": "/tmp/Cut", "count": 4 })),
+            ("short_make", json!({ "path": "/tmp/Cut", "name": "El truco", "start": 12.0, "end": 40.5 })),
             ("color_auto", json!({ "path": "/tmp/Cut", "clipIds": ["c1"] })),
             (
                 "lane_cut",
@@ -1373,6 +1417,7 @@ mod tests {
                 | Action::Review
                 | Action::Scenes
                 | Action::Polish(_)
+                | Action::Auto(_)
                 | Action::Say
                 | Action::Support => {
                     request("project.get", json!({ "path": sample["path"] }))

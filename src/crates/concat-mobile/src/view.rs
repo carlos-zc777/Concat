@@ -52,6 +52,7 @@
 //! | `keys` | each key of its placement, opacity and level: `property` (as `setClipKey` names it), `at` (a share of the clip, 0 at its start and 1 at its end; outside that for a key left beyond a trim), `value`, `ease` (a timing function's two control points) |
 //! | `crop` | `left`, `top`, `right`, `bottom`, each a share cut off; absent for none |
 //! | `masks` | the masks, top first, as `updateClip` takes them |
+//! | `noise` | how much of the noise stays (0..1) where the voice is set apart from it; absent as recorded |
 //! | `cutout` | what stays of the picture: `person`, `object` or `auto`; absent for a whole one |
 //! | `motion` | the entrance (`in`), exit (`out`) and loop (`loop`); absent for none |
 //!
@@ -67,7 +68,7 @@ use concat_doc::Tick;
 use concat_doc::model::{
     Animated, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane, LaneId, Mask, MaskMode,
     MaskShape, MaskSource, Media, MediaId, MediaKind, Model, Motion, Sequence, SequenceId, Subject, Take,
-    TimeMap,
+    TimeMap, VoiceKind,
 };
 use serde_json::{Map, Value, json};
 
@@ -326,6 +327,9 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
                 Subject::Auto | Subject::Unknown(_) => "auto",
             }),
         );
+    }
+    if let Some(voice) = item.sound.voice.as_ref().filter(|mix| mix.kind == VoiceKind::Speech) {
+        put("noise", json!(voice.background));
     }
     if picture.motion != Motion::default() {
         put(

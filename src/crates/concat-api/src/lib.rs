@@ -31,6 +31,7 @@
 #[cfg(feature = "schema")]
 mod contract;
 mod job;
+mod task;
 pub mod message;
 #[cfg(test)]
 mod project_close_tests;
@@ -61,7 +62,7 @@ pub use wire::{Command, VideoSettings};
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
-    ClipLevel, ClipLook, Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, FillerInfo, JobState, JobStatus, ModelInfo,
+    ClipFollow, ClipLevel, ClipLook, CoverMoment, Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, FillerInfo, FollowKey, JobState, JobStatus, ModelInfo,
     ModelsInfo, OwnVoice, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SaidWordInfo,
     SettingsView, ShapeCard, SoundAt, SpeechSpan, Started, VersionInfo, VoiceItem, Written,
 };
@@ -678,6 +679,36 @@ impl Api {
             Request::CutoutCancel { job } => {
                 self.cancel_cutouts(&job)?;
                 Ok(Reply::Done(Done {}))
+            }
+            Request::VoiceClean { path } => Ok(Reply::Started(self.clean_voices(&path)?)),
+            Request::PictureFollow { path, clip_ids } => {
+                Ok(Reply::Started(self.follow(&path, &clip_ids)?))
+            }
+            Request::CoverFind { path, count } => {
+                Ok(Reply::Started(self.find_covers(&path, count.unwrap_or(6))?))
+            }
+            Request::TaskCancel { job } => {
+                if !self.book.cancel(&job) {
+                    return Err(ApiError::new(
+                        ErrorCode::NotFound,
+                        format!("no job {job} is running"),
+                    ));
+                }
+                Ok(Reply::Done(Done {}))
+            }
+            Request::ProjectExtract {
+                path,
+                name,
+                start,
+                end,
+            } => {
+                let path = self.extract(&path, &name, start, end)?;
+                let frame = self.session(&path)?.frame();
+                Ok(Reply::Written(Written {
+                    path,
+                    width: frame.width.get(),
+                    height: frame.height.get(),
+                }))
             }
             Request::ClipsMeasure {
                 path,
@@ -1973,13 +2004,25 @@ impl Api {
         label: &'static str,
         work: impl FnOnce() -> Event + Send + 'static,
     ) -> Result<Started, ApiError> {
+        self.stoppable(started, label, move |_| work())
+    }
+
+    /// [`Api::background`] for work that can be stopped: it is handed the
+    /// flag that [`Request::TaskCancel`] raises.
+    fn stoppable(
+        &mut self,
+        started: Started,
+        label: &'static str,
+        work: impl FnOnce(&std::sync::atomic::AtomicBool) -> Event + Send + 'static,
+    ) -> Result<Started, ApiError> {
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Arc::clone(&cancel);
         self.book
             .start(JobStatus::running(&started.job, &started.path, ""), cancel);
         let events = Arc::clone(&self.events);
         use concat_host::jobs::sched::{End, Job, Lane};
         let ticket = concat_host::jobs::scheduler().submit_then(
-            Job::infallible(Lane::Background, move |_| events(work())).label(label),
+            Job::infallible(Lane::Background, move |_| events(work(&flag))).label(label),
             |_| {},
         );
         if let Some(End::Refused(why)) = ticket.end() {

@@ -81,14 +81,14 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.replace"
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
-        | "models.delete" | "speech.cancel" | "reverse.cancel" | "cutout.cancel" | "voices.remove" => of::<Done>(generator),
+        | "models.delete" | "speech.cancel" | "reverse.cancel" | "cutout.cancel" | "task.cancel" | "voices.remove" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
             "description": "The `concat.json` a save would write, as it stands."
         }),
         "media.probe" => of::<MediaSummary>(generator),
-        "project.cover" => of::<Written>(generator),
+        "project.cover" | "project.extract" => of::<Written>(generator),
         "catalogue.list" => of::<Vec<PackageInfo>>(generator),
         "template.list" => of::<Vec<TemplateInfo>>(generator),
         "template.save" => of::<TemplateInfo>(generator),
@@ -99,6 +99,9 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.reverse"
         | "pauses.find"
         | "cutout.find"
+        | "voice.clean"
+        | "picture.follow"
+        | "cover.find"
         | "clips.measure"
         | "fillers.find" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
