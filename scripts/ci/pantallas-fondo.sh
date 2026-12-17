@@ -20,12 +20,12 @@ def raw(name, arguments):
     with urllib.request.urlopen(request, timeout=180) as reply: result = json.load(reply).get("result", {})
     if result.get("isError"): print("fondo:", name, "error:", str(result.get("content"))[:400])
     return result
-def ask(name, **arguments): return raw(name, arguments).get("structuredContent") or {}
-def wait(name, **arguments):
-    began = time.time(); found = ask(name, **arguments); seen = []
+def ask(tool, /, **arguments): return raw(tool, arguments).get("structuredContent") or {}
+def wait(tool, /, **arguments):
+    began = time.time(); found = ask(tool, **arguments); seen = []
     while found.get("state") == "running":
-        seen.append((found.get("stage"), found.get("fraction"))); found = ask(name, path=arguments["path"], job=found["job"])
-    print(f"fondo: {name}: {time.time() - began:.1f} s", json.dumps(found)[:600], seen[:4]); return found
+        seen.append((found.get("stage"), found.get("fraction"))); found = ask(tool, path=arguments["path"], job=found["job"])
+    print(f"fondo: {tool}: {time.time() - began:.1f} s", json.dumps(found)[:600], seen[:4]); return found
 def see(path, at, name):
     for part in raw("preview_frame", {"path": path, "time": at}).get("content", []):
         if part.get("type") == "image": open(f"{out}/{name}.png", "wb").write(base64.b64decode(part["data"]))
@@ -55,8 +55,8 @@ PY
 # By hand, on a project of its own.
 KEY="$key" BASE="$files" python3 - <<'PY'
 import json, os, urllib.request
-def ask(name, **arguments):
-    request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": arguments}}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["KEY"]})
+def ask(tool, /, **arguments):
+    request = urllib.request.Request("http://127.0.0.1:47321/mcp", json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["KEY"]})
     with urllib.request.urlopen(request, timeout=180) as reply: return json.load(reply).get("result", {}).get("structuredContent") or {}
 base = os.environ["BASE"]
 path = ask("project_create", location=base + "/Concat", name="amano", video={"width": 406, "height": 720, "rateNum": 30, "rateDen": 1}).get("path") or base + "/Concat/amano"
@@ -74,6 +74,6 @@ for n in 2 3 4 5 6 7 8 9; do shot 6 "mano-fondo-$n"; says | grep -E "Quitando|De
 shot 1 mano-fondo-listo
 # Another background, out of the phone's own gallery.
 tap "Poner otro fondo"; shot 8 mano-galeria; says | head -20
-photo() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE 'content-desc="(Photo|Foto|Media item|.*taken on|.*tomada)[^"]*"|icon_thumbnail' | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}'; }
+photo() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE 'content-desc="(Photo|Foto|Media item|.*taken on|.*tomada)[^"]*"|icon_thumbnail|text="foto\.jpg"' | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}'; }
 at=$(photo); echo "photo at: $at"; [ -n "$at" ] && adb shell input tap $at; shot 10 mano-otro-fondo; says | tr '\n' ' '; echo
 adb logcat -d | grep -E "cutout:|levels:|colour:|failed|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | grep -E "concat|corte|Runtime|Fatal" | tail -20
