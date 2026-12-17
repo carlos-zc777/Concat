@@ -22,7 +22,7 @@ private const val LOUD = 1.5
 private const val OVER = 0.01
 
 /** What a person would want to know of [view] before it is exported, in the order it is seen. */
-fun problemsOf(view: ProjectView, bounds: Map<String, ClipBounds>): List<ExportProblem> {
+fun problemsOf(view: ProjectView, bounds: Map<String, ClipBounds>, matched: Map<String, Double> = emptyMap()): List<ExportProblem> {
     val out = ArrayList<ExportProblem>()
     val seen = view.tracks.filter { it.visible }.map { it.id }.toSet()
     val heard = view.tracks.filter { !it.muted }.map { it.id }.toSet()
@@ -38,7 +38,7 @@ fun problemsOf(view: ProjectView, bounds: Map<String, ClipBounds>): List<ExportP
     if (pictures.isNotEmpty() && view.duration - covered > frame) out += ExportProblem(R.string.phoneCheck_end, covered)
 
     for (clip in view.clips) {
-        if (clip.kind.hasSound && !clip.muted && clip.trackId in heard && clip.volume > LOUD) {
+        if (clip.kind.hasSound && !clip.muted && clip.trackId in heard && clip.volume > LOUD && matched[clip.id]?.let { abs(it - clip.volume) < 0.01 } != true) {
             out += ExportProblem(R.string.phoneCheck_loud, clip.start, clip.id)
         }
         val block = bounds[clip.id]

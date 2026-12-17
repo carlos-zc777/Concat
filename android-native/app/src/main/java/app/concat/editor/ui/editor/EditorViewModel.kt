@@ -25,6 +25,7 @@ import app.concat.editor.api.ShapeCard
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
+import app.concat.editor.linux.Linux
 import app.concat.editor.engine.PreviewBridge
 import app.concat.editor.export.ExportChoice
 import java.io.File
@@ -57,6 +58,12 @@ data class EditorUi(
     val message: String? = null,
     /** The clip a reverse is being written for, and how far it is (0..1). */
     val reversing: Pair<String, Float>? = null,
+    /** The backgrounds being taken away, while they are. */
+    val cutting: Cutting? = null,
+    /** Clips are being listened to or looked at, to set their volume or colour. */
+    val measuring: Boolean = false,
+    /** The volumes that were measured: high ones do not break up. */
+    val matched: Map<String, Double> = emptyMap(),
     /** Each title's and shape's block as the engine painted it, for the transform box. */
     val bounds: Map<String, ClipBounds> = emptyMap(),
     /** The Stickers page's cards, once the engine has said them. */
@@ -502,6 +509,187 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    // -- backgrounds taken away --
+
+    private val cutouts = JobTracker("cutout", ::onCutout)
+    private val here by lazy { runCatching { File(path).canonicalPath }.getOrDefault(path) }
+    /** The edit changed while a search ran: another follows it. */
+    private var searchAgain = false
+
+    init {
+        viewModelScope.launch {
+            api.rawEvents.collect { event ->
+                cutouts.offer(event)
+                // Whoever searched, an agent too: the preview has them now.
+                if (event.optString("event") == "cutout.done" && runCatching { File(event.optString("path")).canonicalPath }.getOrNull() == here) {
+                    withContext(Dispatchers.IO) { runCatching { preview?.refresh() } }
+                }
+            }
+        }
+        // Found by itself whenever a cutout shows something new: asked for here
+        // or by an agent, trimmed, or come back by an undo.
+        viewModelScope.launch {
+            ui.map { it.view?.let(::cutoutsOf).orEmpty() }.distinctUntilChanged().collectLatest { wanted ->
+                delay(400)
+                if (wanted.isNotEmpty()) findCutouts() else if (_ui.value.cutting != null) cancelCutout()
+            }
+        }
+    }
+
+    /** The selected clip's background taken away but for [subject], or with null brought back. */
+    fun setCutout(subject: String?) {
+        val clip = selectedClip() ?: return
+        change(t(R.string.clipInspector_removeBackground)) { apply(Commands.setClipCutout(clip.id, subject)) }
+    }
+
+    fun findCutouts() {
+        if (_ui.value.cutting != null) {
+            searchAgain = true
+            return
+        }
+        searchAgain = false
+        _ui.update { it.copy(cutting = Cutting()) }
+        cutouts.expect()
+        viewModelScope.launch {
+            try {
+                cutouts.start(api.cutoutFind(path))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                cutouts.stop()
+                _ui.update { it.copy(cutting = null) }
+                say(error.message ?: t(R.string.phoneJobs_didNotWork))
+            }
+        }
+    }
+
+    fun cancelCutout() {
+        searchAgain = false
+        val job = cutouts.job ?: return
+        viewModelScope.launch {
+            try {
+                api.cutoutCancel(job)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "cutout cancel failed", error)
+            }
+        }
+    }
+
+    private fun onCutout(event: JSONObject) {
+        when (event.optString("event")) {
+            "cutout.progress" -> _ui.update {
+                it.copy(cutting = Cutting(event.optBoolean("fetching"), event.optDouble("fraction", 0.0).toFloat()))
+            }
+            "cutout.done", "cutout.failed" -> {
+                cutouts.stop()
+                _ui.update { it.copy(cutting = null) }
+                val failed = event.optString("event") == "cutout.failed"
+                Log.i(TAG, "cutout: ${if (failed) event.errorMessage("failed") else "${event.optInt("found")} masks"}")
+                if (failed && !event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+                if (searchAgain) findCutouts()
+            }
+        }
+    }
+
+    /**
+     * A picked photo or video behind the selected clip for as long as it
+     * lasts, on a lane under all the others: silent, covering the frame, and
+     * again from its start when it is the shorter one.
+     */
+    fun setBackdrop(uri: Uri?) {
+        val clip = selectedClip() ?: return
+        if (uri == null) return
+        change(t(R.string.phoneCutout_backdrop)) {
+            val file = withContext(Dispatchers.IO) { copyIn(uri) }
+            val after = api.import(path, file.absolutePath)
+            val media = after.media.firstOrNull { it.id == after.createdId } ?: after.media.firstOrNull { File(it.path).name == file.name }
+                ?: return@change after
+            val lane = apply(Commands.addTrack(bottom = true))
+            val trackId = lane.createdId ?: lane.tracks.first().id
+            var view = lane
+            var at = clip.start
+            // A very short one is not repeated for ever.
+            for (turn in 0 until 60) {
+                if (clip.end - at < 1.0 / view.fps) break
+                view = apply(Commands.addClip(media.id, trackId, at, ripple = false))
+                val put = view.clip(view.createdId) ?: break
+                val commands = mutableListOf(Commands.fillFrame(put.id))
+                if (put.kind == ClipKind.Video) commands += Commands.updateClip(put.id, JSONObject().put("muted", true))
+                if (put.kind != ClipKind.Video || put.end > clip.end) commands += Commands.trimClip(put.id, "end", clip.end - put.end, ripple = false)
+                view = apply(Commands.batch(commands))
+                at = view.clip(put.id)?.end ?: break
+            }
+            view
+        }
+    }
+
+    // -- volume and colour, measured --
+
+    private val measurer = Measurer(api, path, viewModelScope)
+
+    private fun measured(label: Int, body: suspend () -> Unit) {
+        if (_ui.value.measuring) return
+        _ui.update { it.copy(measuring = true) }
+        viewModelScope.launch {
+            try {
+                body()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "${t(label)} failed", error)
+                say(error.message?.ifBlank { null } ?: t(R.string.phoneJobs_didNotWork))
+            } finally {
+                _ui.update { it.copy(measuring = false) }
+            }
+        }
+    }
+
+    /** The [voices] brought level with one another and the [music] under them, as they really sound. */
+    fun matchVolumes(voices: List<Clip>, music: List<Clip>) = measured(R.string.phoneLevels_title) {
+        val volumes = measurer.measure(voices = voices.map { it.id }, music = music.map { it.id }).volumes
+        Log.i(TAG, "levels: $volumes")
+        if (volumes.isEmpty()) return@measured say(t(R.string.phoneCaptions_noSound))
+        _ui.update { it.copy(matched = it.matched + volumes) }
+        change(t(R.string.phoneLevels_title)) {
+            apply(Commands.batch(volumes.map { (id, volume) -> Commands.updateClip(id, JSONObject().put("volume", volume)) }))
+        }
+        say(getApplication<Application>().getString(R.string.phoneLevels_done, volumes.size))
+    }
+
+    /** The colour of the selected clip mended, or with none selected of every video and photo filmed. */
+    fun autoColour() {
+        val view = _ui.value.view ?: return
+        fun picture(clip: Clip) = clip.kind == ClipKind.Video || clip.kind == ClipKind.Image
+        // What an agent drew is as it should be.
+        fun drawn(clip: Clip) = view.mediaOf(clip)?.path.orEmpty().let { "/IA/" in it && "/${Linux.MATERIAL}/" !in it }
+        val clips = selectedClip()?.let(::listOf) ?: view.clips.filter { picture(it) && !drawn(it) }
+        if (clips.none(::picture)) return say(t(R.string.phoneEditor_selectClipFirst))
+        say(t(R.string.phoneColour_looking))
+        measured(R.string.phoneColour_title) {
+            val looks = measurer.measure(colour = clips.map { it.id }).looks.filterValues { it.isNotEmpty() }
+            Log.i(TAG, "colour: $looks")
+            if (looks.isEmpty()) return@measured say(t(R.string.phoneColour_fine))
+            change(t(R.string.phoneColour_title)) {
+                val now = _ui.value.view ?: return@change null
+                apply(
+                    Commands.batch(
+                        looks.mapNotNull { (id, params) ->
+                            val clip = now.clip(id) ?: return@mapNotNull null
+                            val chain = clip.videoEffects.map { JSONObject(it.raw.toString()) }.toMutableList()
+                            val panel = chain.firstOrNull { it.optString("id") == ADJUST } ?: AppliedEffect.fresh(ADJUST).also { chain.add(0, it) }
+                            val knobs = panel.optJSONObject("params") ?: JSONObject().also { panel.put("params", it) }
+                            params.forEach { (key, value) -> knobs.put(key, value) }
+                            Commands.setChain(id, "videoEffects", chain)
+                        },
+                    ),
+                )
+            }
+            say(getApplication<Application>().getString(R.string.phoneColour_done, looks.size))
+        }
+    }
+
     fun setSpeed(speed: Double) {
         val clip = selectedClip() ?: return
         change(t(R.string.common_speed)) { apply(Commands.setClipSpeed(clip.id, speed)) }
@@ -926,9 +1114,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 }
 
 /** What an agent may call that changes nothing on screen. */
+/** The colour panel, as the engine calls its package. */
+private const val ADJUST = "concat.adjust"
+
 private val AGENT_READS = setOf(
     "version", "project.list", "project.get", "project.document", "project.cover", "media.probe", "media.peaks",
     "media.filmstrip", "preview.frame", "export.status", "models.list", "captions.list", "captions.styles",
     "shapes.list", "clips.bounds", "catalogue.list", "template.list", "project.save",
-    "fillers.find", "pauses.find", "sound.around",
+    "fillers.find", "pauses.find", "sound.around", "cutout.find", "cutout.cancel", "clips.measure",
 )

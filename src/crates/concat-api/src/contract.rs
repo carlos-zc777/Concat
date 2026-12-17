@@ -81,7 +81,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.replace"
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
-        | "models.delete" | "speech.cancel" | "reverse.cancel" => of::<Done>(generator),
+        | "models.delete" | "speech.cancel" | "reverse.cancel" | "cutout.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
@@ -98,6 +98,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "speech.speak"
         | "clips.reverse"
         | "pauses.find"
+        | "cutout.find"
+        | "clips.measure"
         | "fillers.find" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),

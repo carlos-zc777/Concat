@@ -129,6 +129,8 @@ data class Clip(
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
     val motion: JSONObject? = null,
+    /** What is kept of the picture with its background away ("person", "object", "auto"), or null for all of it. */
+    val cutout: String? = null,
 ) {
     val end get() = start + duration
 
@@ -243,6 +245,7 @@ data class ProjectView(
                         crop = it.optJSONObject("crop"),
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
+                        cutout = it.optString("cutout").ifEmpty { null },
                     )
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },

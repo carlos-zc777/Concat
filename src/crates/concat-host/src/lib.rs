@@ -39,6 +39,7 @@ pub mod jobs;
 pub mod lock;
 pub mod logs;
 pub mod machine;
+pub mod measure;
 pub mod media;
 pub mod memory;
 pub mod models;

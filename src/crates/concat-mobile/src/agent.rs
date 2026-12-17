@@ -67,6 +67,10 @@ impl Ended {
                 | Event::FillersFailed { .. }
                 | Event::PausesDone { .. }
                 | Event::PausesFailed { .. }
+                | Event::CutoutDone { .. }
+                | Event::CutoutFailed { .. }
+                | Event::MeasureDone { .. }
+                | Event::MeasureFailed { .. }
         ) {
             return;
         }

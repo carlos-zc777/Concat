@@ -89,6 +89,8 @@ pub enum Action {
     Review,
     /// Where a clip's shots change, as [`crate::review`].
     Scenes,
+    /// One tap of the app's in one call, as [`crate::polish`].
+    Polish(crate::polish::Polish),
 }
 
 /// How a reply is shown to the agent.
@@ -541,6 +543,33 @@ pub fn catalogue() -> Vec<Tool> {
             action: Action::Scenes,
         },
         Tool {
+            name: "background_remove",
+            title: "Take the background away",
+            description: "Takes the background away from video or image clips by a model on the device, without a green screen, and leaves the person (or with `subject: object` the thing), so what is on the lanes below shows behind them. Put the clip on a lane above its new background, such as an animation. A minute of video takes about two minutes on a phone, once per file: if it answers `state: running`, call it again with the `job` it gave. `remove: false` brings the background back. One undoable step.",
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            action: Action::Polish(crate::polish::Polish::Background),
+        },
+        Tool {
+            name: "volume_match",
+            title: "Match the volumes",
+            description: "Measures how loud each clip really is (LUFS) and sets their volumes so the voices sound level with one another and the music sits well under them, without breaking up. Say which clips are `voices` and which `music`. Clips whose volume is keyframed are left alone. If it answers `state: running`, call it again with the `job` it gave. One undoable step.",
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            action: Action::Polish(crate::polish::Polish::Volume),
+        },
+        Tool {
+            name: "color_auto",
+            title: "Mend the colour",
+            description: "Looks at each clip's own pictures and sets its colour panel (`concat.adjust`: exposure, contrast, blacks, temperature, saturation) to mend a dark, washed out or tinted one, with restraint. A clip that is fine is left alone and listed in `alreadyFine`. Use it on footage, not on animations or drawings. If it answers `state: running`, call it again with the `job` it gave. One undoable step.",
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            action: Action::Polish(crate::polish::Polish::Colour),
+        },
+        Tool {
             name: "lane_cut",
             title: "Cut stretches out",
             description: "Takes stretches of time out of one lane and closes the gaps, all in one undoable step: silences from `pauses_find`, or filler words and repeated takes from `speech_hear`. Give every range at once, at the times they have now; the tool works out how they shift. On the main lane the other lanes follow while the timeline's linkage is on (`timeline_linkage`). Times read before it no longer hold: read or hear again before another cut, and place captions after it.",
@@ -727,6 +756,7 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         Action::LaneCut => Some(crate::pauses::cut_schema()),
         Action::Review => Some(crate::review::review_schema()),
         Action::Scenes => Some(crate::review::scenes_schema()),
+        Action::Polish(what) => Some(crate::polish::schema(what)),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -841,6 +871,7 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         Action::Pauses => crate::pauses::find(&arguments, backend).map(Outcome::json),
         Action::Review => crate::review::review(&arguments, backend).map(Outcome::json),
         Action::Scenes => crate::review::scenes(&arguments, backend).map(Outcome::json),
+        Action::Polish(what) => crate::polish::polish(what, &arguments, backend).map(Outcome::json),
         Action::LaneCut => {
             let request = crate::pauses::cut(&arguments, backend)?;
             let result = backend.call(request)?;
@@ -1224,6 +1255,9 @@ mod tests {
             ("project_review", json!({ "path": "/tmp/Cut" })),
             ("scenes_find", json!({ "path": "/tmp/Cut", "clipId": "c1", "from": 12.5 })),
             ("pauses_find", json!({ "path": "/tmp/Cut", "longerThan": 0.5 })),
+            ("background_remove", json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "subject": "person" })),
+            ("volume_match", json!({ "path": "/tmp/Cut", "voices": ["c1"], "music": ["c2"] })),
+            ("color_auto", json!({ "path": "/tmp/Cut", "clipIds": ["c1"] })),
             (
                 "lane_cut",
                 json!({ "path": "/tmp/Cut", "trackId": "t1", "ranges": [[1.0, 2.0]] }),
@@ -1294,7 +1328,8 @@ mod tests {
                 | Action::Pauses
                 | Action::LaneCut
                 | Action::Review
-                | Action::Scenes => {
+                | Action::Scenes
+                | Action::Polish(_) => {
                     request("project.get", json!({ "path": sample["path"] }))
                 }
             };

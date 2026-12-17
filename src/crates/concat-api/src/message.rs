@@ -26,6 +26,8 @@
 //! is one an API caller can perform, with the same clamps and the same
 //! refusals.
 
+use std::collections::BTreeMap;
+
 use crate::wire::{Command, ShapeStyle, TextStyle, VideoSettings};
 use concat_host::export::Progress;
 use concat_host::media::MediaSummary;
@@ -530,6 +532,40 @@ pub enum Request {
         clip_id: String,
         /// Seconds into the clip's own sound.
         at: f64,
+    },
+    /// Finds what the timeline's cutouts keep, ahead of an export, so the
+    /// preview cuts them too: a job with [`Event::CutoutProgress`] as it
+    /// goes, ending in [`Event::CutoutDone`] or [`Event::CutoutFailed`].
+    /// What was found before is kept, so asking again costs nothing. A
+    /// model is downloaded first where one is missing.
+    #[serde(rename = "cutout.find")]
+    CutoutFind {
+        /// The project folder.
+        path: String,
+    },
+    /// Stops the running search for cutouts. What it found stays.
+    #[serde(rename = "cutout.cancel")]
+    CutoutCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// Measures clips, as a job ending in [`Event::MeasureDone`] or
+    /// [`Event::MeasureFailed`]: how loud each sounds and the volume that
+    /// brings them level, and the colour panel's settings that would mend
+    /// each picture. The clips are not touched.
+    #[serde(rename = "clips.measure")]
+    ClipsMeasure {
+        /// The project folder.
+        path: String,
+        /// Clips in which someone speaks, to bring level with one another.
+        #[serde(default)]
+        voices: Vec<String>,
+        /// Music and the like, to sit under the voices.
+        #[serde(default)]
+        music: Vec<String>,
+        /// Videos and pictures whose colour is looked at.
+        #[serde(default)]
+        colour: Vec<String>,
     },
     /// Points a clip at the reversed copy [`Event::ReverseDone`] named, its
     /// in-point at the copy's start: one undo step. Refused when the clip
@@ -1083,6 +1119,33 @@ pub struct SoundAt {
     pub clean: bool,
 }
 
+/// How loud a clip is, as [`Request::ClipsMeasure`] found it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipLevel {
+    /// The clip.
+    pub clip_id: String,
+    /// Its loudness at full volume, in LUFS.
+    pub loudness: f64,
+    /// Its highest sample at full volume, in dB under full scale.
+    pub peak: f64,
+    /// The volume that brings it level with the rest.
+    pub volume: f64,
+}
+
+/// What would mend a clip's picture, as [`Request::ClipsMeasure`] found it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipLook {
+    /// The clip.
+    pub clip_id: String,
+    /// The settings of `concat.adjust` worth changing; empty for a picture
+    /// that is fine as it is.
+    pub params: BTreeMap<String, f64>,
+}
+
 /// One stretch of speech in a clip, in seconds into its own sound: over
 /// the clip's speed is seconds into the clip.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1471,6 +1534,50 @@ pub enum Event {
         /// How far along, `0..=1`.
         fraction: f32,
     },
+    /// Every cutout has its masks. The job is over.
+    #[serde(rename = "cutout.done")]
+    CutoutDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How many masks were missing and are there now.
+        found: u64,
+    },
+    /// The cutouts' masks were not all found. The job is over.
+    #[serde(rename = "cutout.failed")]
+    CutoutFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why: [`ErrorCode::Cancelled`] when asked to stop.
+        error: ApiError,
+    },
+    /// Clips were measured. The job is over.
+    #[serde(rename = "measure.done")]
+    MeasureDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clips with something to hear.
+        levels: Vec<ClipLevel>,
+        /// The clips with something to see.
+        looks: Vec<ClipLook>,
+        /// The clips that could not be read, or have no sound.
+        skipped: Vec<String>,
+    },
+    /// Clips were not measured. The job is over.
+    #[serde(rename = "measure.failed")]
+    MeasureFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// A stabilized clip's media is being measured ahead of an export.
     #[serde(rename = "stabilize.progress")]
     StabilizeProgress {
@@ -1743,6 +1850,10 @@ impl Event {
     pub fn job(&self) -> &str {
         match self {
             Event::CutoutProgress { job, .. }
+            | Event::CutoutDone { job, .. }
+            | Event::CutoutFailed { job, .. }
+            | Event::MeasureDone { job, .. }
+            | Event::MeasureFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
             | Event::ExportProgress { job, .. }
             | Event::ExportDone { job, .. }

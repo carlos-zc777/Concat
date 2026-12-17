@@ -2,6 +2,10 @@
 
 package app.concat.editor.ui.agents
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,9 +36,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,8 +75,10 @@ import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A conversation with an agent: what was said, what it does meanwhile in plain words, and where to write. */
@@ -81,6 +89,25 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
     var accountless by remember(chat) { mutableStateOf(false) }
     LaunchedEffect(chat, state.since) { accountless = withContext(Dispatchers.IO) { linux.accountless(chat.agent) } }
     var words by rememberSaveable(chat, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    // What goes with the next words, already copied, and how many are being copied.
+    var files by remember(chat) { mutableStateOf(emptyList<File>()) }
+    var copying by remember(chat) { mutableIntStateOf(0) }
+    var refused by remember(chat) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun hand(uris: List<Uri>) {
+        refused = false
+        for (uri in uris) {
+            copying++
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { linux.take(uri, chat.project) } }
+                    .onSuccess { files = files + it }
+                    .onFailure { refused = true }
+                copying--
+            }
+        }
+    }
+    val pickPictures = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20), ::hand)
+    val pickSounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::hand)
     val since = state.since
     val list = rememberLazyListState()
     // One's own words are always seen, wherever one had scrolled to.
@@ -123,7 +150,27 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) { for ((label, text) in requests) ChoiceChip(label, selected = false, onClick = { write(text) }) }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, bottom = 8.dp, top = 4.dp), verticalAlignment = Alignment.Bottom) {
+        if (files.isNotEmpty() || copying > 0 || refused) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (file in files) Handed(file) {
+                    files = files - file
+                    scope.launch(Dispatchers.IO) { file.delete() }
+                }
+                if (copying > 0) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = ConcatColors.accent, strokeWidth = 2.dp)
+                    Text(stringResource(R.string.phoneChat_copying), color = ConcatColors.fgMuted, fontSize = 13.sp)
+                }
+                if (refused) Text(stringResource(R.string.phoneChat_notCopied), color = ConcatColors.warn, fontSize = 13.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, bottom = 8.dp, top = 4.dp), verticalAlignment = Alignment.Bottom) {
+            Attach(
+                onPictures = { pickPictures.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                onSounds = { pickSounds.launch(arrayOf("audio/*")) },
+            )
             val hint = stringResource(R.string.phoneChat_write)
             BasicTextField(
                 words, { words = it },
@@ -138,13 +185,14 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
                     }
                 },
             )
-            val ready = words.text.isNotBlank()
+            val ready = (words.text.isNotBlank() || files.isNotEmpty()) && copying == 0
             Box(
                 Modifier.padding(start = 8.dp).size(48.dp).clip(CircleShape)
                     .background(if (since != null || !ready) ConcatColors.launchRaised else ConcatColors.accent)
                     .clickable(enabled = since != null || ready) {
                         if (since != null) chat.stop() else {
-                            chat.ask(words.text)
+                            chat.ask(words.text, files)
+                            files = emptyList()
                             words = TextFieldValue()
                         }
                     },
@@ -153,6 +201,40 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
                 if (since != null) Icon(ConcatIcons.Stop, stringResource(R.string.phoneChat_stop), tint = ConcatColors.fg, modifier = Modifier.size(20.dp))
                 else Icon(ConcatIcons.Send, stringResource(R.string.phoneChat_send), tint = if (ready) ConcatColors.onAccent else ConcatColors.fgDim, modifier = Modifier.size(22.dp))
             }
+        }
+    }
+}
+
+/** What may be handed over with the words: from the gallery, or sounds from the files. */
+@Composable
+private fun Attach(onPictures: () -> Unit, onSounds: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) { Icon(ConcatIcons.Plus, stringResource(R.string.phoneChat_attach), tint = ConcatColors.fgMuted) }
+        DropdownMenu(open, onDismissRequest = { open = false }, containerColor = ConcatColors.raised) {
+            for ((label, go) in listOf(R.string.phoneChat_pictures to onPictures, R.string.phoneChat_sounds to onSounds)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(label), color = ConcatColors.fg) },
+                    onClick = {
+                        open = false
+                        go()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** A file to go with the next words, and the way to leave it out. */
+@Composable
+private fun Handed(file: File, onRemove: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(ConcatColors.launchPanel).padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(file.name, color = ConcatColors.fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+        IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+            Icon(ConcatIcons.Close, stringResource(R.string.phoneChat_leaveOut, file.name), tint = ConcatColors.fgMuted, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -207,7 +289,8 @@ private fun Line(one: Said, onAccount: () -> Unit) {
         Who.Me -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             SelectionContainer {
                 Text(
-                    one.text, color = ConcatColors.fg, fontSize = 15.sp, lineHeight = 21.sp,
+                    (listOf(one.text).filter { it.isNotEmpty() } + one.files.map { "+ $it" }).joinToString("\n"),
+                    color = ConcatColors.fg, fontSize = 15.sp, lineHeight = 21.sp,
                     modifier = Modifier.padding(start = 40.dp).widthIn(max = 520.dp).clip(RoundedCornerShape(16.dp)).background(ConcatColors.fieldActive)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
@@ -254,6 +337,9 @@ private fun stepName(name: String): String = stringResource(
         StepKind.Cut -> R.string.phoneSteps_cut
         StepKind.Captions -> R.string.phoneSteps_captions
         StepKind.Title -> R.string.phoneSteps_title
+        StepKind.Cutout -> R.string.phoneSteps_cutout
+        StepKind.Levels -> R.string.phoneSteps_levels
+        StepKind.Colour -> R.string.phoneSteps_colour
         StepKind.Add -> R.string.phoneSteps_add
         StepKind.Edit -> R.string.phoneSteps_edit
         StepKind.Undo -> R.string.phoneSteps_undo

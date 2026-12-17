@@ -61,7 +61,7 @@ pub use wire::{Command, VideoSettings};
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
-    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, FillerInfo, JobState, JobStatus, ModelInfo,
+    ClipLevel, ClipLook, Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, FillerInfo, JobState, JobStatus, ModelInfo,
     ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SaidWordInfo,
     SettingsView, ShapeCard, SoundAt, SpeechSpan, Started, VersionInfo, VoiceItem, Written,
 };
@@ -648,6 +648,19 @@ impl Api {
             Request::PausesFind { path, clip_id } => {
                 Ok(Reply::Started(self.find_pauses(&path, &clip_id)?))
             }
+            Request::CutoutFind { path } => Ok(Reply::Started(self.find_cutouts(&path)?)),
+            Request::CutoutCancel { job } => {
+                self.cancel_cutouts(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::ClipsMeasure {
+                path,
+                voices,
+                music,
+                colour,
+            } => Ok(Reply::Started(
+                self.measure(&path, &voices, &music, &colour)?,
+            )),
             Request::ClipsUseReversed {
                 path,
                 clip_id,
@@ -1490,6 +1503,213 @@ impl Api {
         })
     }
 
+    /// [`Request::CutoutFind`]: the masks an export would look for, now.
+    fn find_cutouts(&mut self, path: &str) -> Result<Started, ApiError> {
+        let (wanted, project_path) = {
+            let session = self.session(path)?;
+            let project_path = session.path().to_owned();
+            let wanted: Vec<(String, AnalyseRequest)> =
+                Cutouts::requests(&session.document(), Path::new(&project_path))
+                    .into_iter()
+                    .filter(|(_, request)| Cutouts::outstanding(request) != 0)
+                    .collect();
+            (wanted, project_path)
+        };
+        let started = Started {
+            job: self.jobs.mint(),
+            path: project_path.clone(),
+            output: String::new(),
+        };
+        let job = started.job.clone();
+        let cutouts = Arc::clone(&self.cutouts);
+        let events = Arc::clone(&self.events);
+        self.background(started, "search for cutouts", move || {
+            let mut found = 0;
+            for (media_id, request) in &wanted {
+                // An agent's search or an export's may be at the same file.
+                while cutouts.is_busy() {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                let mut told: Option<std::time::Instant> = None;
+                let outcome = cutouts.analyse(request, &mut |progress| {
+                    // A mask may take a few milliseconds: no need to tell of each.
+                    if told.is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(200)) {
+                        return;
+                    }
+                    told = Some(std::time::Instant::now());
+                    let (fetching, fraction) = mask_progress(progress);
+                    events(Event::CutoutProgress {
+                        job: job.clone(),
+                        path: project_path.clone(),
+                        media_id: media_id.clone(),
+                        fetching,
+                        fraction,
+                    });
+                });
+                match outcome {
+                    Ok(masks) => found += masks as u64,
+                    Err(halt) => {
+                        return Event::CutoutFailed {
+                            job,
+                            path: project_path,
+                            error: halt_error(halt, "The search was cancelled"),
+                        };
+                    }
+                }
+            }
+            Event::CutoutDone {
+                job,
+                path: project_path,
+                found,
+            }
+        })
+    }
+
+    /// [`Request::CutoutCancel`].
+    fn cancel_cutouts(&mut self, job: &str) -> Result<(), ApiError> {
+        self.jobs.reap(&self.book);
+        if !self.jobs.running.iter().any(|(name, _)| name == job) {
+            return Err(ApiError::new(
+                ErrorCode::NotFound,
+                format!("no job {job} is running"),
+            ));
+        }
+        self.cutouts.cancel();
+        Ok(())
+    }
+
+    /// [`Request::ClipsMeasure`], on the scheduler's background lane.
+    fn measure(
+        &mut self,
+        path: &str,
+        voices: &[String],
+        music: &[String],
+        colour: &[String],
+    ) -> Result<Started, ApiError> {
+        /// A clip to measure: its id, its file and the stretch it shows.
+        struct Piece {
+            clip: String,
+            file: String,
+            stream: Option<u32>,
+            still: bool,
+            size: (u32, u32),
+            start: f64,
+            window: f64,
+        }
+        let (sounds, pictures, project_path) = {
+            let session = self.session(path)?;
+            let document = session.document();
+            let piece = |id: &String| -> Result<Piece, ApiError> {
+                let clip = facts(&document, id)?;
+                let media = clip
+                    .media
+                    .as_ref()
+                    .ok_or_else(|| ApiError::invalid(format!("clip {id} has no file to measure")))?;
+                Ok(Piece {
+                    clip: id.clone(),
+                    file: media.path.clone(),
+                    stream: clip.stream,
+                    still: clip.kind == Some(ClipKind::Image),
+                    size: media
+                        .size
+                        .map_or((1, 1), |size| (size.width.get(), size.height.get())),
+                    start: clip.source_start,
+                    window: clip.duration * clip.speed,
+                })
+            };
+            let mut sounds = Vec::new();
+            for (ids, under) in [(voices, false), (music, true)] {
+                for id in ids {
+                    sounds.push((piece(id)?, under));
+                }
+            }
+            let pictures = colour.iter().map(piece).collect::<Result<Vec<_>, _>>()?;
+            (sounds, pictures, session.path().to_owned())
+        };
+        let started = Started {
+            job: self.jobs.mint(),
+            path: project_path.clone(),
+            output: String::new(),
+        };
+        let job = started.job.clone();
+        self.background(started, "measure", move || {
+            use concat_host::measure;
+            let never = std::sync::atomic::AtomicBool::new(false);
+            let mut skipped = Vec::new();
+            let mut trouble = None;
+            let mut heard = Vec::new();
+            for (piece, under) in &sounds {
+                let found =
+                    measure::loudness(&piece.file, piece.stream, piece.start, piece.window, &never);
+                match found {
+                    Ok(Some(sound)) => heard.push((piece.clip.clone(), (sound, *under))),
+                    Ok(None) => skipped.push(piece.clip.clone()),
+                    Err(halt) => {
+                        skipped.push(piece.clip.clone());
+                        trouble = Some(halt);
+                    }
+                }
+            }
+            let mut looks = Vec::new();
+            for piece in &pictures {
+                let found = measure::look(
+                    &piece.file,
+                    piece.still,
+                    piece.size,
+                    piece.start,
+                    piece.window,
+                    &never,
+                );
+                match found {
+                    Ok(Some(look)) => looks.push(ClipLook {
+                        clip_id: piece.clip.clone(),
+                        params: look
+                            .adjust()
+                            .into_iter()
+                            .map(|(key, value)| (key.to_owned(), value))
+                            .collect(),
+                    }),
+                    Ok(None) => skipped.push(piece.clip.clone()),
+                    Err(halt) => {
+                        skipped.push(piece.clip.clone());
+                        trouble = Some(halt);
+                    }
+                }
+            }
+            // Only when nothing could be read is it a failure.
+            if heard.is_empty()
+                && looks.is_empty()
+                && let Some(halt) = trouble
+            {
+                return Event::MeasureFailed {
+                    job,
+                    path: project_path,
+                    error: halt_error(halt, "The measuring was cancelled"),
+                };
+            }
+            let (clips, sounds): (Vec<_>, Vec<_>) = heard.into_iter().unzip();
+            let round = |value: f64| (value * 10.0).round() / 10.0;
+            let levels = clips
+                .into_iter()
+                .zip(&sounds)
+                .zip(measure::volumes(&sounds))
+                .map(|((clip_id, (sound, _)), volume)| ClipLevel {
+                    clip_id,
+                    loudness: round(sound.lufs),
+                    peak: round(sound.peak),
+                    volume,
+                })
+                .collect();
+            Event::MeasureDone {
+                job,
+                path: project_path,
+                levels,
+                looks,
+                skipped,
+            }
+        })
+    }
+
     /// [`Request::CaptionsPlace`]: one title a caption, over the clip it
     /// was heard in, each with its words timed, in one undo step. The
     /// segments' words, where they have them, are laid into captions
@@ -2221,6 +2441,16 @@ fn gather_peaks(min: &[f32], max: &[f32], own: f32, wanted: f32) -> PeaksInfo {
     }
 }
 
+/// Whether a model is still coming, and how far that or the search is.
+fn mask_progress(progress: cutout::Progress) -> (bool, f32) {
+    match progress {
+        cutout::Progress::Fetching { received, total } => {
+            (true, received as f32 / total.max(1) as f32)
+        }
+        cutout::Progress::Analysing(fraction) => (false, fraction),
+    }
+}
+
 /// A job's halt as the error its failed event carries.
 fn halt_error(halt: Halt, cancelled: &str) -> ApiError {
     match halt {
@@ -2353,13 +2583,16 @@ impl ExportJob {
             if slot.cancelled() {
                 return Err(Halt::Cancelled);
             }
+            // A search the editor started may still be at it: it ends with
+            // masks this one then need not find.
+            while self.cutouts.is_busy() {
+                if slot.cancelled() {
+                    return Err(Halt::Cancelled);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             self.cutouts.analyse(request, &mut |progress| {
-                let (fetching, fraction) = match progress {
-                    cutout::Progress::Fetching { received, total } => {
-                        (true, received as f32 / total.max(1) as f32)
-                    }
-                    cutout::Progress::Analysing(fraction) => (false, fraction),
-                };
+                let (fetching, fraction) = mask_progress(progress);
                 (self.events)(Event::CutoutProgress {
                     job: self.name.clone(),
                     path: self.path.clone(),

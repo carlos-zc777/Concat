@@ -119,7 +119,7 @@ fun ExportSheet(model: EditorViewModel, onGo: (ExportProblem) -> Unit, onDismiss
                         val bytes = choice.estimate(view.width, view.height, view.fps, view.duration)
                         Text(stringResource(R.string.phoneExport_estimate, sizeLabel(bytes)), color = Palette.muted, fontSize = 12.sp)
                     }
-                    if (view != null) ExportProblems(remember(view, editor.bounds) { problemsOf(view, editor.bounds) }, onGo)
+                    if (view != null) ExportProblems(remember(view, editor.bounds) { problemsOf(view, editor.bounds, editor.matched) }, onGo)
                     Button(onClick = ::start, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_export)) }
                 }
                 is ExportState.Running -> {

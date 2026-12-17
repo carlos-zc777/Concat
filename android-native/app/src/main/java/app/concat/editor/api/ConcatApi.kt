@@ -296,6 +296,19 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun pausesFind(path: String, clipId: String): String =
         (request(method("pauses.find").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
 
+    /** Starts finding what the cutouts keep, so the preview shows them; the job's name. `cutout.done` ends it. */
+    suspend fun cutoutFind(path: String): String = (request(method("cutout.find").put("path", path)) as JSONObject).getString("job")
+
+    suspend fun cutoutCancel(job: String) = request(method("cutout.cancel").put("job", job))
+
+    /** Starts measuring how clips sound and look; the job's name. `measure.done` then says what would mend them. */
+    suspend fun clipsMeasure(path: String, voices: List<String>, music: List<String>, colour: List<String>): String {
+        fun ids(list: List<String>) = JSONArray().apply { list.forEach { put(it) } }
+        return (request(
+            method("clips.measure").put("path", path).put("voices", ids(voices)).put("music", ids(music)).put("colour", ids(colour)),
+        ) as JSONObject).getString("job")
+    }
+
     /** Starts hearing [clipId] for filler words; the job's name. `fillers.done` then lists them. */
     suspend fun fillersFind(path: String, clipId: String, model: String, language: String, then: List<String> = emptyList()): String =
         (request(
@@ -374,6 +387,13 @@ object Commands {
     fun setClipTransform(clipId: String, scale: Double, offsetX: Double, offsetY: Double, rotation: Double) =
         op("setClipTransform").put("clipId", clipId).put("scale", scale).put("offsetX", offsetX)
             .put("offsetY", offsetY).put("rotation", rotation)
+
+    /** The background taken away, keeping [subject] ("person" or "object"), or with null brought back. */
+    fun setClipCutout(clipId: String, subject: String?) = op("setClipCutout").put("clipId", clipId)
+        .put("cutout", if (subject == null) JSONObject.NULL else JSONObject().put("mode", "auto").put("subject", subject))
+
+    /** The picture sized to cover the whole frame. */
+    fun fillFrame(clipId: String) = op("frameClip").put("clipId", clipId).put("framing", "fill")
 
     /** One key on one property ("scale", "offsetX", "offsetY", "rotation", "opacity", "volume"), [at] 0..1 into the clip. */
     fun setClipKey(clipId: String, property: String, at: Double, value: Double) =

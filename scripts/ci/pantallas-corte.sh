@@ -297,6 +297,7 @@ except Exception as error:
     print("agent in background: failed:", error)
 PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
+. scripts/ci/pantallas-fondo.sh
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }
@@ -372,6 +373,10 @@ if [ "$api" -ge 33 ]; then
   project silencios; shot 1 chat-otro-lista; go OpenCode
   send 'Que%snumero%ste%sdije?%sSi%sno%slo%ssabes%sdi:%sno%sse'; answered 30; keys_away; shot 1 chat-otro; echo "chat of another project, does not know it:"; says | head -20
 fi
+# A photo handed over with the words: the agent finds it and says what it is.
+tap Adjuntar; shot 2 chat-adjuntar; tap 'Fotos y videos'; sleep 6; at=$(photo); [ -n "$at" ] && adb shell input tap $at; sleep 2; shot 1 chat-galeria
+tap '(Add|Agregar|Añadir|Listo|Done).*'; shot 5 chat-foto; says | tail -8
+send 'Copia%sese%sarchivo%scon%sel%snombre%scopia.jpg%sy%sdime%ssu%stamano'; answered 60; keys_away; shot 1 chat-foto-respuesta; echo "chat with a photo:"; says | tail -14
 project smoke; shot 1 chat-vuelta; echo "chat after a restart, straight to it:"; says | head -20
 send 'Escribe%suna%slista%sde%s300%sanimales'; sleep 15; tap Detener; sleep 4; keys_away; adb logcat -d | grep -E "chat: .*(stopped|answered)" | tail -1; adb shell date; echo "still running: $(adb shell ps -A | grep -c '[o]pencode')"; shot 1 chat-detenido; echo "chat stopped:"; says | tail -8
 tap Director; sleep 2; shot 1 chat-director-1; keys_away; tap Enviar

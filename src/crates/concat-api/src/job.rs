@@ -108,7 +108,9 @@ impl Book {
             | Event::SpeechFailed { error, .. }
             | Event::ReverseFailed { error, .. }
             | Event::PausesFailed { error, .. }
-            | Event::FillersFailed { error, .. } => {
+            | Event::FillersFailed { error, .. }
+            | Event::CutoutFailed { error, .. }
+            | Event::MeasureFailed { error, .. } => {
                 status.state = if error.code == ErrorCode::Cancelled {
                     JobState::Cancelled
                 } else {
@@ -126,7 +128,9 @@ impl Book {
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
             Event::CaptionsDone { .. } | Event::ModelsDone { .. } | Event::PausesDone { .. }
-            | Event::FillersDone { .. } => {
+            | Event::FillersDone { .. }
+            | Event::CutoutDone { .. }
+            | Event::MeasureDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
             }

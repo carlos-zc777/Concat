@@ -5,7 +5,11 @@
 package app.concat.editor.linux
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.util.Log
 import app.concat.editor.R
 import app.concat.editor.agent.AgentDoor
@@ -16,6 +20,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.text.Normalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -265,6 +270,43 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         return File(work, name)
     }
 
+    /** Where what a person hands over on [project] is put. */
+    private fun material(project: String?) = File(folder(project), MATERIAL)
+
+    /**
+     * Copies a photo, video or sound a person picked to where the agents of
+     * [project] work, as they cannot see the phone's gallery. A photo in a
+     * format of phones alone becomes one that anybody reads. Off the main thread.
+     */
+    fun take(uri: Uri, project: String?): File {
+        val resolver = context.contentResolver
+        val type = resolver.getType(uri).orEmpty()
+        var name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ?: "archivo.${type.substringAfter('/', "bin")}"
+        // Agents write it in commands: nothing in it that a shell would read.
+        name = Normalizer.normalize(name, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_', '.', '-').takeLast(60)
+        val folder = material(project).apply { mkdirs() }
+        val convert = Build.VERSION.SDK_INT >= 28 && Regex("image/(heic|heif|avif).*").matches(type)
+        val base = name.substringBeforeLast('.').ifEmpty { "archivo" }
+        val ending = if (convert) ".jpg" else name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        var file = File(folder, base + ending)
+        var turn = 2
+        while (!file.createNewFile()) file = File(folder, "$base-${turn++}$ending")
+        try {
+            if (convert && Build.VERSION.SDK_INT >= 28) {
+                val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+                file.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 94, it) }
+            } else {
+                val input = resolver.openInputStream(uri) ?: throw IOException("The provider would not open $uri")
+                input.use { from -> file.outputStream().use { from.copyTo(it, 1 shl 20) } }
+            }
+        } catch (error: Exception) {
+            file.delete()
+            throw error
+        }
+        return file
+    }
+
     /** A short name for a path, the same every time. */
     private fun mark(path: String) = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
@@ -334,6 +376,8 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
             for (agent in Agents.known) chats.remove(kept(agent.id, project))?.end()
         }
         for (agent in Agents.known) kept(agent.id, project).delete()
+        // Copies, made for this project alone.
+        delete(material(project))
         _state.value.sessions.filterKeys { it.endsWith("|$project") }.values.forEach(::close)
     }
 
@@ -375,6 +419,9 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
     companion object {
         private const val TAG = "corte-linux"
         const val SHELL = "shell"
+
+        /** The folder, in a project's own, of what a person handed over. */
+        const val MATERIAL = "material"
 
         /** The animations' files that are Corte's, new with every version. */
         private val OURS = listOf("corte-anima", "telefono.cjs", "hoja.cjs", "src/index.ts", "src/corte")

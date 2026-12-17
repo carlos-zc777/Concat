@@ -17,7 +17,13 @@ import org.json.JSONObject
 enum class Who { Me, Agent, Step, Trouble, Stopped }
 
 /** One thing in a chat: somebody's words, or for [Who.Step] a [StepKind] by name and how many [times] in a row. */
-data class Said(val who: Who, val text: String, val times: Int = 1)
+data class Said(
+    val who: Who,
+    val text: String,
+    val times: Int = 1,
+    /** The names of the files handed over with it. */
+    val files: List<String> = emptyList(),
+)
 
 data class ChatState(
     val said: List<Said> = emptyList(),
@@ -60,25 +66,33 @@ class Chat internal constructor(
                 session = kept.optString("session").ifEmpty { null }
                 val said = kept.getJSONArray("said")
                 _state.value = ChatState(
-                    List(said.length()) { said.getJSONObject(it) }.map { Said(Who.valueOf(it.getString("who")), it.getString("text"), it.optInt("times", 1)) },
+                    List(said.length()) { said.getJSONObject(it) }.map { 
+                        val files = it.optJSONArray("files")
+                        Said(
+                            Who.valueOf(it.getString("who")), it.getString("text"), it.optInt("times", 1),
+                            if (files == null) emptyList() else List(files.length()) { at -> files.getString(at) },
+                        )
+                    },
                 )
             }
         }.onFailure { Log.w(TAG, "a chat could not be read", it) }
     }
 
-    /** Asks the agent for [words]. One thing at a time: nothing while it answers. */
+    /** Asks the agent for [words], handing it [files] it can open. One thing at a time: nothing while it answers. */
     @Synchronized
-    fun ask(words: String) {
-        if (words.isBlank() || _state.value.since != null) return
+    fun ask(words: String, files: List<File> = emptyList()) {
+        if (words.isBlank() && files.isEmpty() || _state.value.since != null) return
+        val handed = if (files.isEmpty()) "" else files.joinToString("\n", "[Archivos que la persona te manda con este mensaje, ya en tu carpeta:\n", "]\n\n") { it.absolutePath }
+        val request = handed + words.trim().ifEmpty { "Mira estos archivos, di en una frase qué son y pregunta qué hacer con ellos." }
         stopping = false
-        _state.update { it.copy(said = it.said + Said(Who.Me, words.trim()), since = System.currentTimeMillis(), heard = System.currentTimeMillis()) }
+        _state.update { it.copy(said = it.said + Said(Who.Me, words.trim(), files = files.map { file -> file.name }), since = System.currentTimeMillis(), heard = System.currentTimeMillis()) }
         scope.launch(Dispatchers.IO) {
             keep()
             val trouble = runCatching {
                 val before = session
-                val first = answer(words.trim(), before)
+                val first = answer(request, before)
                 // The agent no longer has the conversation: a new one, the words still on screen.
-                if (first != null && before != null && !stopping && LOST.containsMatchIn(first)) answer(words.trim(), null) else first
+                if (first != null && before != null && !stopping && LOST.containsMatchIn(first)) answer(request, null) else first
             }.getOrElse { it.message ?: it.toString() }
             process = null
             pid.delete()
@@ -190,7 +204,12 @@ class Chat internal constructor(
     private fun keep() {
         if (over) return
         val said = JSONArray()
-        _state.value.said.takeLast(MOST).forEach { said.put(JSONObject().put("who", it.who.name).put("text", it.text).put("times", it.times)) }
+        _state.value.said.takeLast(MOST).forEach {
+            said.put(
+                JSONObject().put("who", it.who.name).put("text", it.text).put("times", it.times)
+                    .apply { if (it.files.isNotEmpty()) put("files", JSONArray(it.files)) },
+            )
+        }
         runCatching {
             file.parentFile?.mkdirs()
             // Whole or not at all, if the app dies meanwhile.
