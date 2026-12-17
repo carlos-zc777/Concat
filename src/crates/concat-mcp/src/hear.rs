@@ -79,8 +79,8 @@ pub(crate) fn schema() -> Value {
 /// or with the job still running.
 pub(crate) fn hear(arguments: &Value, backend: &mut dyn Backend) -> Result<Value, ApiError> {
     let text = |key: &str| arguments.get(key).and_then(Value::as_str);
-    let path = text("path")
-        .ok_or_else(|| ApiError::invalid("invalid arguments: missing field `path`"))?;
+    let path =
+        text("path").ok_or_else(|| ApiError::invalid("invalid arguments: missing field `path`"))?;
     let job = match text("job") {
         Some(job) => job.to_owned(),
         None => {
@@ -133,7 +133,11 @@ pub(crate) fn hear(arguments: &Value, backend: &mut dyn Backend) -> Result<Value
     let kept: Vec<Word> = words
         .iter()
         .filter_map(|word| {
-            Some((word[0].as_f64()?, word[1].as_f64()?, word[2].as_str()?.to_owned()))
+            Some((
+                word[0].as_f64()?,
+                word[1].as_f64()?,
+                word[2].as_str()?.to_owned(),
+            ))
         })
         .collect();
     if let Ok(mut heard) = HEARD.lock() {
@@ -202,7 +206,10 @@ fn start(
 
 /// The clips with sound on `track`, or on the lane with the most of it, in
 /// order: their ids, and where each lies.
-pub(crate) fn lane(view: &Value, track: Option<&str>) -> Result<(Vec<String>, Vec<Piece>), ApiError> {
+pub(crate) fn lane(
+    view: &Value,
+    track: Option<&str>,
+) -> Result<(Vec<String>, Vec<Piece>), ApiError> {
     let sounding = |clip: &&Value| {
         // A summary says a media item has sound, and is silent when not.
         let heard = || {
@@ -305,8 +312,16 @@ mod tests {
     #[test]
     fn a_seam_belongs_to_both_its_clips() {
         let pieces = [
-            Piece { start: 1.0, duration: 2.0, speed: 1.0 },
-            Piece { start: 10.0, duration: 1.0, speed: 2.0 },
+            Piece {
+                start: 1.0,
+                duration: 2.0,
+                speed: 1.0,
+            },
+            Piece {
+                start: 10.0,
+                duration: 1.0,
+                speed: 2.0,
+            },
         ];
         assert_eq!(on_timeline(&pieces, 2.0, true), Some(3.0));
         assert_eq!(on_timeline(&pieces, 2.0, false), Some(10.0));

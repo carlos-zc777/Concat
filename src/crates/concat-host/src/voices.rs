@@ -245,15 +245,15 @@ fn tidy(samples: &[f32]) -> Vec<f32> {
         .map(|chunk| (chunk.iter().map(|x| x * x).sum::<f32>() / chunk.len() as f32).sqrt())
         .collect();
     let frames = |seconds: f64| (seconds / FRAME_SECONDS).round() as usize;
-    let quietest = |range: std::ops::Range<usize>| {
-        range.min_by(|a, b| levels[*a].total_cmp(&levels[*b]))
-    };
+    let quietest =
+        |range: std::ops::Range<usize>| range.min_by(|a, b| levels[*a].total_cmp(&levels[*b]));
     let middle = |at: usize| (at * frame + frame / 2).min(samples.len());
     let total = levels.len();
     let (start, end) = if total > frames(KEPT_AT_LEAST + LEAD) {
         let first = quietest(0..frames(LEAD)).unwrap_or(0);
-        let last = quietest(first + frames(KEPT_AT_LEAST)..(first + frames(KEPT_AT_MOST)).min(total))
-            .unwrap_or(total);
+        let last =
+            quietest(first + frames(KEPT_AT_LEAST)..(first + frames(KEPT_AT_MOST)).min(total))
+                .unwrap_or(total);
         (if first == 0 { 0 } else { middle(first) }, middle(last))
     } else {
         (0, samples.len())

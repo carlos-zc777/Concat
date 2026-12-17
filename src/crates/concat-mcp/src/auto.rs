@@ -82,7 +82,8 @@ pub(crate) fn schema(what: Auto) -> Value {
         }
         Auto::Reframe => {
             fields["shape"] = json!({ "type": ["string", "null"], "enum": or_null(&shapes), "default": null, "description": "The new frame; as it is when absent." });
-            fields["clipIds"] = clips("The clips to make fill the frame; those of the main lane when empty.");
+            fields["clipIds"] =
+                clips("The clips to make fill the frame; those of the main lane when empty.");
         }
         Auto::Covers => {
             fields["count"] = json!({ "type": "integer", "minimum": 1, "maximum": 12, "default": 6, "description": "How many." });
@@ -90,7 +91,8 @@ pub(crate) fn schema(what: Auto) -> Value {
         Auto::Short => {
             fields["name"] = json!({ "type": "string", "description": "The new project's name, in the person's language: what the Short is about." });
             fields["start"] = json!({ "type": "number", "minimum": 0, "description": "Where the stretch starts, in seconds on the timeline." });
-            fields["end"] = json!({ "type": "number", "minimum": 0.5, "description": "Where it ends." });
+            fields["end"] =
+                json!({ "type": "number", "minimum": 0.5, "description": "Where it ends." });
             fields["shape"] = json!({ "type": "string", "enum": shapes, "default": "9:16", "description": "Its frame." });
         }
     }
@@ -99,14 +101,19 @@ pub(crate) fn schema(what: Auto) -> Value {
 
 /// `words`, or nothing.
 fn or_null(words: &[&str]) -> Vec<Value> {
-    words.iter().map(|word| Value::from(*word)).chain([Value::Null]).collect()
+    words
+        .iter()
+        .map(|word| Value::from(*word))
+        .chain([Value::Null])
+        .collect()
 }
 
 fn list(arguments: &Value, key: &str) -> Result<Vec<String>, ApiError> {
     match arguments.get(key) {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(value) => serde_json::from_value(value.clone())
-            .map_err(|_| ApiError::invalid(format!("invalid arguments: `{key}` is a list of clip ids"))),
+        Some(value) => serde_json::from_value(value.clone()).map_err(|_| {
+            ApiError::invalid(format!("invalid arguments: `{key}` is a list of clip ids"))
+        }),
     }
 }
 
@@ -134,7 +141,11 @@ fn batch(path: &str, commands: &[Value], backend: &mut dyn Backend) -> Result<()
 }
 
 /// Starts the tool's job, or waits for one, and finishes what it was for.
-pub(crate) fn auto(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> Result<Value, ApiError> {
+pub(crate) fn auto(
+    what: Auto,
+    arguments: &Value,
+    backend: &mut dyn Backend,
+) -> Result<Value, ApiError> {
     let (job, path) = match arguments.get("job").and_then(Value::as_str) {
         Some(job) => {
             let known = JOBS.lock().ok().and_then(|jobs| jobs.get(job).cloned());
@@ -155,7 +166,8 @@ pub(crate) fn auto(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> 
             }
             jobs.insert(job.clone(), (what, path));
         }
-        let status = ask(backend, json!({ "method": "export.status", "job": job })).unwrap_or_default();
+        let status =
+            ask(backend, json!({ "method": "export.status", "job": job })).unwrap_or_default();
         return Ok(json!({
             "state": "running",
             "job": job,
@@ -169,7 +181,9 @@ pub(crate) fn auto(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> 
     }
     if event.get("error").is_some() {
         return Err(ApiError::failed(
-            event["error"]["message"].as_str().unwrap_or("it did not work"),
+            event["error"]["message"]
+                .as_str()
+                .unwrap_or("it did not work"),
         ));
     }
     match what {
@@ -184,8 +198,15 @@ pub(crate) fn auto(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> 
         }
         Auto::Short => {
             let nobody = lay(&path, &event, backend)?;
-            let cut = CUT.lock().ok().and_then(|mut cut| cut.remove(&path)).unwrap_or_default();
-            ask(backend, json!({ "method": "project.close", "path": path, "save": true }))?;
+            let cut = CUT
+                .lock()
+                .ok()
+                .and_then(|mut cut| cut.remove(&path))
+                .unwrap_or_default();
+            ask(
+                backend,
+                json!({ "method": "project.close", "path": path, "save": true }),
+            )?;
             // Opened once more, so the list of projects knows its new shape.
             ask(backend, json!({ "method": "project.open", "path": path }))?;
             ask(backend, json!({ "method": "project.close", "path": path }))?;
@@ -204,16 +225,29 @@ pub(crate) fn auto(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> 
 }
 
 /// The job and the project it is for; none when there is nothing to wait for.
-fn start(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> Result<Option<(String, String)>, ApiError> {
+fn start(
+    what: Auto,
+    arguments: &Value,
+    backend: &mut dyn Backend,
+) -> Result<Option<(String, String)>, ApiError> {
     let path = text(arguments, "path")?.to_owned();
     let (request, path) = match what {
         Auto::Voice => {
             let ids = list(arguments, "clipIds")?;
             if ids.is_empty() {
-                return Err(ApiError::invalid("invalid arguments: `clipIds` names no clip"));
+                return Err(ApiError::invalid(
+                    "invalid arguments: `clipIds` names no clip",
+                ));
             }
-            let back = arguments.get("remove").and_then(Value::as_bool).unwrap_or(false);
-            let keep = arguments.get("keep").and_then(Value::as_f64).unwrap_or(KEEP).clamp(0.0, 1.0);
+            let back = arguments
+                .get("remove")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let keep = arguments
+                .get("keep")
+                .and_then(Value::as_f64)
+                .unwrap_or(KEEP)
+                .clamp(0.0, 1.0);
             let voice = if back {
                 Value::Null
             } else {
@@ -231,37 +265,57 @@ fn start(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> Result<Opt
         }
         Auto::Covers => {
             let count = arguments.get("count").and_then(Value::as_u64).unwrap_or(6);
-            (json!({ "method": "cover.find", "path": path, "count": count }), path)
+            (
+                json!({ "method": "cover.find", "path": path, "count": count }),
+                path,
+            )
         }
         Auto::Reframe => {
-            shape(&path, arguments.get("shape").and_then(Value::as_str), backend)?;
+            shape(
+                &path,
+                arguments.get("shape").and_then(Value::as_str),
+                backend,
+            )?;
             let ids = list(arguments, "clipIds")?;
             (follow(&path, ids, backend)?, path)
         }
         Auto::Short => {
             let number = |key: &str| {
-                arguments
-                    .get(key)
-                    .and_then(Value::as_f64)
-                    .ok_or_else(|| ApiError::invalid(format!("invalid arguments: missing field `{key}`")))
+                arguments.get(key).and_then(Value::as_f64).ok_or_else(|| {
+                    ApiError::invalid(format!("invalid arguments: missing field `{key}`"))
+                })
             };
             let (asked_from, asked_to) = (number("start")?, number("end")?);
-            let view = summary::view(&ask(backend, json!({ "method": "project.get", "path": path }))?);
+            let view = summary::view(&ask(
+                backend,
+                json!({ "method": "project.get", "path": path }),
+            )?);
             let words = crate::hear::lane(&view, None)
                 .ok()
                 .and_then(|(_, pieces)| crate::hear::heard(&path, &pieces));
-            let (from, to, cut) = match words.as_deref().and_then(|words| sentences(words, asked_from, asked_to)) {
-                Some(snap) => (snap.start, snap.end, json!({
-                    "start": snap.start,
-                    "end": snap.end,
-                    "moved": (snap.start - asked_from).abs() > 0.05 || (snap.end - asked_to).abs() > 0.05,
-                    "opens": snap.opens,
-                    "closes": snap.closes,
-                    "cutNote": "start and end were moved to whole sentences: read `opens` and `closes`; if the idea is still unfinished, make it again with a later end",
-                })),
-                None => (asked_from, asked_to, json!({
-                    "cutNote": "not checked against the words: hear this project with speech_hear first, so the Short starts and ends on whole sentences",
-                })),
+            let (from, to, cut) = match words
+                .as_deref()
+                .and_then(|words| sentences(words, asked_from, asked_to))
+            {
+                Some(snap) => (
+                    snap.start,
+                    snap.end,
+                    json!({
+                        "start": snap.start,
+                        "end": snap.end,
+                        "moved": (snap.start - asked_from).abs() > 0.05 || (snap.end - asked_to).abs() > 0.05,
+                        "opens": snap.opens,
+                        "closes": snap.closes,
+                        "cutNote": "start and end were moved to whole sentences: read `opens` and `closes`; if the idea is still unfinished, make it again with a later end",
+                    }),
+                ),
+                None => (
+                    asked_from,
+                    asked_to,
+                    json!({
+                        "cutNote": "not checked against the words: hear this project with speech_hear first, so the Short starts and ends on whole sentences",
+                    }),
+                ),
             };
             let made = ask(
                 backend,
@@ -277,7 +331,10 @@ fn start(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> Result<Opt
                 }
                 kept.insert(made.clone(), cut);
             }
-            let wanted = arguments.get("shape").and_then(Value::as_str).unwrap_or("9:16");
+            let wanted = arguments
+                .get("shape")
+                .and_then(Value::as_str)
+                .unwrap_or("9:16");
             shape(&made, Some(wanted), backend)?;
             (follow(&made, Vec::new(), backend)?, made)
         }
@@ -334,21 +391,35 @@ fn sentences(words: &[crate::hear::Word], from: f64, to: f64) -> Option<Snapped>
             _ => back,
         }
     };
-    let start = if opening == first && from <= words[first].0 { from } else { words[opening].0 };
+    let start = if opening == first && from <= words[first].0 {
+        from
+    } else {
+        words[opening].0
+    };
     let closing = if ends(final_) {
         final_
     } else {
         let on = (final_..=last).find(|&at| ends(at)).unwrap_or(last);
-        let back = (opening..final_).rev().find(|&at| ends(at) && words[at].1 - start >= SHORTEST);
+        let back = (opening..final_)
+            .rev()
+            .find(|&at| ends(at) && words[at].1 - start >= SHORTEST);
         let fits = words[on].1 - to <= ON && words[on].1 - start <= LONGEST;
         match back {
             Some(back) if !fits => back,
             _ => on,
         }
     };
-    let end = if closing == final_ && to >= words[final_].1 { to } else { words[closing].1 };
+    let end = if closing == final_ && to >= words[final_].1 {
+        to
+    } else {
+        words[closing].1
+    };
     let said = |range: std::ops::RangeInclusive<usize>| {
-        words[range].iter().map(|word| word.2.as_str()).collect::<Vec<_>>().join(" ")
+        words[range]
+            .iter()
+            .map(|word| word.2.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
     };
     Some(Snapped {
         start,
@@ -365,7 +436,8 @@ fn shape(path: &str, wanted: Option<&str>, backend: &mut dyn Backend) -> Result<
         .into_iter()
         .find(|shape| shape.0 == wanted)
         .ok_or_else(|| ApiError::invalid(format!("unknown shape {wanted:?}")))?;
-    let settings = ask(backend, json!({ "method": "project.get", "path": path }))?["settings"].clone();
+    let settings =
+        ask(backend, json!({ "method": "project.get", "path": path }))?["settings"].clone();
     if settings["width"] == width && settings["height"] == height {
         return Ok(());
     }
@@ -382,7 +454,10 @@ fn shape(path: &str, wanted: Option<&str>, backend: &mut dyn Backend) -> Result<
 /// the lane that has the most of them.
 fn follow(path: &str, mut ids: Vec<String>, backend: &mut dyn Backend) -> Result<Value, ApiError> {
     if ids.is_empty() {
-        let view = summary::view(&ask(backend, json!({ "method": "project.get", "path": path }))?);
+        let view = summary::view(&ask(
+            backend,
+            json!({ "method": "project.get", "path": path }),
+        )?);
         let mut lanes: BTreeMap<String, (f64, Vec<String>)> = BTreeMap::new();
         for clip in view["timeline"]["clips"].as_array().into_iter().flatten() {
             if clip["kind"] != "video" && clip["kind"] != "image" {
@@ -464,7 +539,8 @@ mod tests {
 
     #[test]
     fn a_start_far_into_a_long_sentence_goes_on_to_the_next() {
-        let long = format!("Uno dos tres cuatro cinco seis siete ocho nueve diez once doce. {TALK}");
+        let long =
+            format!("Uno dos tres cuatro cinco seis siete ocho nueve diez once doce. {TALK}");
         let words = said(&long);
         let snap = sentences(&words, 10.0, 30.0).expect("a stretch");
         assert_eq!(snap.start, 12.0);
@@ -490,7 +566,10 @@ mod tests {
 
     #[test]
     fn words_without_stops_cannot_be_cut_on() {
-        assert_eq!(sentences(&said("hola a todos hoy les cuento algo"), 1.0, 4.0), None);
+        assert_eq!(
+            sentences(&said("hola a todos hoy les cuento algo"), 1.0, 4.0),
+            None
+        );
         assert_eq!(sentences(&[], 1.0, 4.0), None);
     }
 }
