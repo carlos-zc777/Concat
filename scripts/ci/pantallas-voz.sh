@@ -3,7 +3,7 @@
 # functions. The voice is a public domain reading the engine carries.
 curl -fsSL -o /tmp/lector.flac "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/src/crates/concat-speech/voices/mark-f-smith.flac"
 ffmpeg -v error -y -i /tmp/lector.flac -f lavfi -i testsrc2=s=406x720:r=30 -map 1:v -map 0:a -t 14 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/lector.mp4
-adb push /tmp/lector.mp4 "$files/lector.mp4" > /dev/null
+hand /tmp/lector.mp4 lector.mp4
 cat > /tmp/puerta.py <<'PY'
 import json, os, time, urllib.request
 base = os.environ["BASE"]; path = base + "/Concat/voces"
@@ -17,7 +17,7 @@ PY
 KEY="$key" BASE="$files" PYTHONPATH=/tmp python3 - <<'PY'
 from puerta import *
 made = ask("project_create", location=base + "/Concat", name="voces", video={"width": 406, "height": 720, "rateNum": 30, "rateDen": 1})
-media = ask("media_import", path=path, file=base + "/lector.mp4").get("createdId")
+media = ask("media_import", path=path, file="/data/local/tmp/corte/lector.mp4").get("createdId")
 ask("clips_add_sequence", path=path, mediaIds=[media], start=0.0)
 print("voz: before:", ask("voices_list")); ask("speech_say", path=path, text="Hola.", voice="Nadie")
 ask("project_save", path=path); ask("project_close", path=path)

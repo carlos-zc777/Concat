@@ -132,7 +132,7 @@ fi
 # project on screen.
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity; sleep 8
-adb shell input tap 960 2230; sleep 3
+for _ in 1 2 3 4 5; do tap Ajustes; sleep 4; [ -n "$(spot Exportar)" ] || [ -z "$(spot Bienvenido)" ] && break; sleep 4; done
 for _ in 1 2 3 4; do [ -n "$(spot 'Dejar que un agente de IA edite')" ] && break; adb shell input swipe 540 1800 540 700 400; sleep 1; done
 tap 'Dejar que un agente de IA edite'; sleep 3
 for _ in 1 2; do adb shell input swipe 540 1800 540 1100 400; done
@@ -144,10 +144,12 @@ adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"
 sleep 10
 adb forward tcp:47321 tcp:47321
-ffmpeg -v error -y -f lavfi -i "sine=f=220:d=40" -f lavfi -i "sine=f=330:d=40" -filter_complex amix=inputs=2 -c:a aac /tmp/musica.m4a && adb push /tmp/musica.m4a "$files/musica.m4a" > /dev/null
+put=/data/local/tmp/corte; adb shell "mkdir -p $put; chmod 755 $put"
+hand() { adb push "$1" "$put/$2" > /dev/null && adb shell chmod 644 "$put/$2"; }
+ffmpeg -v error -y -f lavfi -i "sine=f=220:d=40" -f lavfi -i "sine=f=330:d=40" -filter_complex amix=inputs=2 -c:a aac /tmp/musica.m4a && hand /tmp/musica.m4a musica.m4a
 ffmpeg -v error -y -f lavfi -i testsrc2=s=540x960:r=30:d=2 -f lavfi -i mandelbrot=s=540x960:r=30 -f lavfi -i smptebars=s=540x960:r=30:d=2 -f lavfi -i "sine=f=300:d=7" -filter_complex \
-  "[0]setsar=1,format=yuv420p[a];[1]trim=duration=3,setpts=PTS-STARTPTS,setsar=1,format=yuv420p[b];[2]setsar=1,format=yuv420p[c];[a][b][c]concat=n=3:v=1:a=0[v]" -map "[v]" -map 3:a -t 7 -c:v libx264 -c:a aac /tmp/tomas.mp4 && adb push /tmp/tomas.mp4 "$files/tomas.mp4" > /dev/null
-[ -f /tmp/voz.mp4 ] && adb push /tmp/voz.mp4 "$files/voz.mp4" > /dev/null
+  "[0]setsar=1,format=yuv420p[a];[1]trim=duration=3,setpts=PTS-STARTPTS,setsar=1,format=yuv420p[b];[2]setsar=1,format=yuv420p[c];[a][b][c]concat=n=3:v=1:a=0[v]" -map "[v]" -map 3:a -t 7 -c:v libx264 -c:a aac /tmp/tomas.mp4 && hand /tmp/tomas.mp4 tomas.mp4
+[ -f /tmp/voz.mp4 ] && hand /tmp/voz.mp4 voz.mp4
 KEY="$key" PROJECT="$files/Concat/smoke" python3 - <<'PY'
 import json, os, time, urllib.request
 key, project = os.environ["KEY"], os.environ["PROJECT"]
@@ -194,7 +196,7 @@ try:
     made = told(60, "project_create", {"location": base + "/Concat", "name": "silencios"})
     quiet = made.get("path") or base + "/Concat/silencios"
     print("quiet project:", str(made)[:200])
-    media = told(61, "media_import", {"path": quiet, "file": base + "/voz.mp4"}).get("createdId")
+    media = told(61, "media_import", {"path": quiet, "file": "/data/local/tmp/corte/voz.mp4"}).get("createdId")
     told(62, "clips_add_sequence", {"path": quiet, "mediaIds": [media], "start": 0.0})
     def silences():
         found = {}
@@ -219,8 +221,8 @@ except Exception as error: print("agent silences: failed:", repr(error))
 try:
     made = told(70, "project_create", {"location": base + "/Concat", "name": "medido", "video": {"width": 540, "height": 960, "rateNum": 30, "rateDen": 1}})
     edit = made.get("path") or base + "/Concat/medido"
-    shots = told(71, "media_import", {"path": edit, "file": base + "/tomas.mp4"}).get("createdId")
-    told(72, "media_import", {"path": edit, "file": base + "/musica.m4a"})
+    shots = told(71, "media_import", {"path": edit, "file": "/data/local/tmp/corte/tomas.mp4"}).get("createdId")
+    told(72, "media_import", {"path": edit, "file": "/data/local/tmp/corte/musica.m4a"})
     told(73, "clips_add_sequence", {"path": edit, "mediaIds": [shots, shots], "start": 0.0})
     clips = (told(74, "timeline_read", {"path": edit}).get("timeline") or {})["clips"]
     told(75, "clip_update", {"path": edit, "clipId": clips[1]["id"], "patch": {"volume": 0.25}})
@@ -235,7 +237,7 @@ try:
     told(82, "project_close", {"path": edit})
 except Exception as error: print("agent review: failed:", repr(error))
 # Music on a lane of its own, for the panel that lowers it under the voice.
-music = project.rsplit("/Concat/", 1)[0] + "/musica.m4a"
+music = "/data/local/tmp/corte/musica.m4a"
 def ask(id, name, arguments):
     reply = post({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}})[1] or {}
     return reply.get("result", {}).get("structuredContent") or {}

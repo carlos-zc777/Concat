@@ -9,7 +9,7 @@ ffmpeg -v error -y -ss 20 -t 8 -i /tmp/nasa.webm -vf "scale=-2:720,crop=406:720,
 ffmpeg -v error -y -f lavfi -i mandelbrot=s=406x720:r=30 -t 3 -c:v libx264 -pix_fmt yuv420p /tmp/detras.mp4
 ffmpeg -v error -y -ss 60 -i /tmp/nasa.webm -frames:v 1 /tmp/foto.jpg
 ffmpeg -v error -y -f lavfi -i "sine=f=330:d=8" -af volume=0.9 -c:a aac /tmp/musica2.m4a
-for f in persona.mp4 detras.mp4 musica2.m4a; do adb push "/tmp/$f" "$files/$f" > /dev/null; done
+for f in persona.mp4 detras.mp4 musica2.m4a; do hand "/tmp/$f" "$f"; done
 adb shell mkdir -p /sdcard/Pictures; adb push /tmp/foto.jpg /sdcard/Pictures/foto.jpg > /dev/null
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.jpg > /dev/null
 KEY="$key" BASE="$files" OUT="$out" python3 - <<'PY'
@@ -31,7 +31,7 @@ def see(path, at, name):
         if part.get("type") == "image": open(f"{out}/{name}.png", "wb").write(base64.b64decode(part["data"]))
 try:
     path = ask("project_create", location=base + "/Concat", name="fondo", video={"width": 406, "height": 720, "rateNum": 30, "rateDen": 1}).get("path") or base + "/Concat/fondo"
-    person, back, music = (ask("media_import", path=path, file=f"{base}/{name}").get("createdId") for name in ("persona.mp4", "detras.mp4", "musica2.m4a"))
+    person, back, music = (ask("media_import", path=path, file=f"/data/local/tmp/corte/{name}").get("createdId") for name in ("persona.mp4", "detras.mp4", "musica2.m4a"))
     ask("clips_add_sequence", path=path, mediaIds=[person], start=0.0)
     clip = ask("timeline_read", path=path)["timeline"]["clips"][0]
     see(path, 2.0, "fondo-0")
@@ -60,7 +60,7 @@ def ask(tool, /, **arguments):
     with urllib.request.urlopen(request, timeout=180) as reply: return json.load(reply).get("result", {}).get("structuredContent") or {}
 base = os.environ["BASE"]
 path = ask("project_create", location=base + "/Concat", name="amano", video={"width": 406, "height": 720, "rateNum": 30, "rateDen": 1}).get("path") or base + "/Concat/amano"
-ids = [ask("media_import", path=path, file=f"{base}/{name}").get("createdId") for name in ("persona.mp4", "musica2.m4a")]
+ids = [ask("media_import", path=path, file=f"/data/local/tmp/corte/{name}").get("createdId") for name in ("persona.mp4", "musica2.m4a")]
 ask("clips_add_sequence", path=path, mediaIds=ids[:1], start=0.0)
 lane = ask("track_add", path=path, bottom=True).get("createdId"); ask("clip_add", path=path, mediaId=ids[1], trackId=lane, start=0.0)
 ask("project_save", path=path); ask("project_close", path=path)
