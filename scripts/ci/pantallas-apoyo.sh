@@ -7,6 +7,7 @@ KEY="$key" BASE="$files" PYTHONPATH=/tmp python3 - <<'PY'
 from puerta import *
 ask("title_add", path=path, start=0.0, duration=8.0, above=True, style={"content": "El título queda encima", "fontSize": 0.06, "color": "#ffd400"})
 print("apoyo: asked:", ask("support_pictures", path=path, pictures=[{"start": 2.0, "duration": 2.5, "what": "hormigas cargando hojas"}, {"start": 6.0, "duration": 3, "what": "un hongo creciendo"}]))
+ask("project_save", path=path)
 PY
 adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/voces"; sleep 10
 tool "Imágenes de apoyo"; shot 3 apoyo-1; says | tr '\n' ' '; echo
