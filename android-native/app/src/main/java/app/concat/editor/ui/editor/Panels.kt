@@ -55,6 +55,7 @@ import app.concat.editor.api.PackageInfo
 import app.concat.editor.api.ProjectView
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
+import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
@@ -392,7 +393,8 @@ enum class AspectChoice(val label: String, val width: Int, val height: Int) {
 }
 
 @Composable
-fun AspectPanel(view: ProjectView, onPick: (AspectChoice) -> Unit, onClose: () -> Unit) {
+fun AspectPanel(view: ProjectView, auto: AutoViewModel, onPick: (AspectChoice) -> Unit, onClose: () -> Unit) {
+    val state by auto.ui.collectAsStateWithLifecycle()
     ToolPanel(stringResource(R.string.phonePanels_aspectRatio), onClose = onClose, onConfirm = onClose) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             for (choice in AspectChoice.entries) {
@@ -414,6 +416,13 @@ fun AspectPanel(view: ProjectView, onPick: (AspectChoice) -> Unit, onClose: () -
                     Text(choice.label, style = ConcatType.caption, color = if (picked) ConcatColors.accent else ConcatColors.fg)
                 }
             }
+        }
+        val working = state.working
+        if (working != null) {
+            WorkingRow(working, auto::cancel)
+        } else {
+            PanelLabel(stringResource(R.string.phoneFollow_explain))
+            AccentButton(stringResource(R.string.phoneFollow_do), { auto.reframe(view.width, view.height) }, Modifier.fillMaxWidth(), icon = ConcatIcons.Fit)
         }
     }
 }

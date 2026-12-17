@@ -313,6 +313,25 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun cutoutCancel(job: String) = request(method("cutout.cancel").put("job", job))
 
+    private suspend fun task(body: JSONObject): String = (request(body) as JSONObject).getString("job")
+
+    /** Starts setting the voice apart from the noise in every file a clip asks it of (`setClipVoice`); `task.done` ends it. */
+    suspend fun voiceClean(path: String) = task(method("voice.clean").put("path", path))
+
+    /** Starts finding where each clip has to slide so the person in it stays in the frame; `task.done` has the keys in `follow`. */
+    suspend fun pictureFollow(path: String, clipIds: List<String>) =
+        task(method("picture.follow").put("path", path).put("clipIds", JSONArray().apply { clipIds.forEach { put(it) } }))
+
+    /** Starts looking for the best moments for a cover; `task.done` has them in `covers`. */
+    suspend fun coverFind(path: String, count: Int) = task(method("cover.find").put("path", path).put("count", count))
+
+    suspend fun taskCancel(job: String) = request(method("task.cancel").put("job", job))
+
+    /** A stretch of [path] as a project of its own, left open; its folder. */
+    suspend fun projectExtract(path: String, name: String, start: Double, end: Double): String = (request(
+        method("project.extract").put("path", path).put("name", name).put("start", start).put("end", end),
+    ) as JSONObject).getString("path")
+
     /** Starts measuring how clips sound and look; the job's name. `measure.done` then says what would mend them. */
     suspend fun clipsMeasure(path: String, voices: List<String>, music: List<String>, colour: List<String>): String {
         fun ids(list: List<String>) = JSONArray().apply { list.forEach { put(it) } }
@@ -408,8 +427,18 @@ object Commands {
     fun fillFrame(clipId: String) = op("frameClip").put("clipId", clipId).put("framing", "fill")
 
     /** One key on one property ("scale", "offsetX", "offsetY", "rotation", "opacity", "volume"), [at] 0..1 into the clip. */
-    fun setClipKey(clipId: String, property: String, at: Double, value: Double) =
+    fun setClipKey(clipId: String, property: String, at: Double, value: Double, ease: List<Double>? = null) =
         op("setClipKey").put("clipId", clipId).put("property", property).put("at", at).put("value", value)
+            .apply { if (ease != null) put("ease", JSONArray(ease)) }
+
+    /** A clip's place across the frame, the rest of it as it is. */
+    fun slideClip(clipId: String, offsetX: Double) = op("setClipTransform").put("clipId", clipId).put("offsetX", offsetX)
+
+    /** The voice set apart from the noise, [keep] of which stays; null plays the sound as recorded. */
+    fun setClipVoice(clipId: String, keep: Double?) = op("setClipVoice").put("clipId", clipId).put(
+        "voice",
+        if (keep == null) JSONObject.NULL else JSONObject().put("kind", "speech").put("voice", 1.0).put("background", keep),
+    )
 
     /** Every key on one property gone: its own value holds again. */
     fun clearClipKeys(clipId: String, property: String) = op("clearClipKeys").put("clipId", clipId).put("property", property)

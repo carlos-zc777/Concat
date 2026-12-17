@@ -131,6 +131,8 @@ data class Clip(
     val motion: JSONObject? = null,
     /** What is kept of the picture with its background away ("person", "object", "auto"), or null for all of it. */
     val cutout: String? = null,
+    /** How much of the noise stays where the voice is set apart from it, or null as recorded. */
+    val noise: Double? = null,
 ) {
     val end get() = start + duration
 
@@ -246,6 +248,7 @@ data class ProjectView(
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
                         cutout = it.optString("cutout").ifEmpty { null },
+                        noise = it.optDouble("noise").takeIf { v -> !v.isNaN() },
                     )
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },

@@ -102,7 +102,7 @@ data class SaidWord(
 )
 
 /** The models that time their words well enough to cut by: the one that heard most fillers on a real phone first. */
-private val FILLER_MODELS = listOf("small", "base")
+internal val FILLER_MODELS = listOf("small", "base")
 
 /** The languages whose fillers the engine knows. */
 private val FILLER_LANGUAGES = listOf("es" to R.string.speech_spanish, "en" to R.string.phoneCaptions_english)
@@ -180,6 +180,23 @@ class Lane(val clips: List<Clip>) {
 fun laneOf(clip: Clip?, clips: List<Clip>): Lane =
     Lane(if (clip == null) emptyList() else clips.filter { it.trackId == clip.trackId && it.kind.hasSound }.sortedBy { it.start })
 
+/** What a `fillers.done` says: the fillers, and every word heard. */
+internal fun heardOf(event: JSONObject): Pair<List<Filler>, List<SaidWord>> {
+    val found = event.optJSONArray("fillers")?.objects()?.map {
+        Filler(
+            it.optDouble("start"), it.optDouble("end"), it.optString("text"), it.optString("before"), it.optString("after"),
+            it.optBoolean("maybe"), it.optBoolean("clean"),
+        )
+    }.orEmpty()
+    val words = event.optJSONArray("words")?.objects()?.map { word ->
+        val start = word.optDouble("start")
+        val end = word.optDouble("end")
+        val here = found.filter { it.start < end && it.end > start && it.text.isNotEmpty() && word.optString("text").contains(it.text, ignoreCase = true) }
+        SaidWord(start, end, word.optString("text"), filler = here.isNotEmpty(), noise = here.any { !it.maybe })
+    }.orEmpty()
+    return found to words
+}
+
 enum class FillersStep { Setup, Listening, Review }
 
 data class FillersUi(
@@ -251,21 +268,10 @@ class FillersViewModel(application: Application, private val path: String) : And
             "fillers.progress" -> _ui.update { it.copy(fraction = event.optDouble("fraction", 0.0).toFloat()) }
             "fillers.done" -> {
                 tracker.stop()
-                val found = event.optJSONArray("fillers")?.objects()?.map {
-                    Filler(
-                        it.optDouble("start"), it.optDouble("end"), it.optString("text"), it.optString("before"), it.optString("after"),
-                        it.optBoolean("maybe"), it.optBoolean("clean"),
-                    )
-                }.orEmpty()
+                val (found, words) = heardOf(event)
                 // What is surely a filler goes; a word that may be one, or one
                 // that runs into its neighbour, stays until a person says so.
                 val stay = found.indices.filter { found[it].maybe || !found[it].clean }.toSet()
-                val words = event.optJSONArray("words")?.objects()?.map { word ->
-                    val start = word.optDouble("start")
-                    val end = word.optDouble("end")
-                    val here = found.filter { it.start < end && it.end > start && it.text.isNotEmpty() && word.optString("text").contains(it.text, ignoreCase = true) }
-                    SaidWord(start, end, word.optString("text"), filler = here.isNotEmpty(), noise = here.any { !it.maybe })
-                }.orEmpty()
                 val repeats = repeatsOf(words)
                 Log.i("corte-editor", "repeats: ${repeats.size} in ${words.size} words, ${repeats.count { it.sure }} sure")
                 _ui.update {

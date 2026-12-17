@@ -145,9 +145,16 @@ impl Api {
         }
         self.task(folder, "voice.clean", move |cancel, teller| {
             use concat_speech::isolate::{self, Stems};
+            // One at a time, whoever asks: two would write the same parts.
+            static TURN: Mutex<()> = Mutex::new(());
+            let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let workers = isolate::workers_for(concat_host::memory::total());
             let count = wanted.len().max(1) as f32;
             for (index, noisy) in wanted.iter().enumerate() {
+                // Done by another while this one waited.
+                if noisy.dir.join("voice.wav").is_file() && noisy.dir.join("rest.wav").is_file() {
+                    continue;
+                }
                 std::fs::create_dir_all(&noisy.dir).map_err(|error| {
                     Halt::Failed(format!("could not create {}: {error}", noisy.dir.display()))
                 })?;

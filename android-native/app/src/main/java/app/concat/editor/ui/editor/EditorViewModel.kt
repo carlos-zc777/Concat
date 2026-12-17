@@ -237,17 +237,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             edits.withLock {
                 _ui.update { it.copy(busy = true) }
                 try {
-                    val view = body()
-                    if (view != null) {
-                        withContext(Dispatchers.IO) { preview?.refresh() }
-                        _ui.update { ui ->
-                            ui.copy(
-                                view = view,
-                                selected = ui.selected?.takeIf { view.clip(it) != null },
-                                position = ui.position.coerceAtMost(view.duration),
-                            )
-                        }
-                    }
+                    body()?.let { show(it) }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -259,6 +249,37 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             }
         }
     }
+
+    private suspend fun show(view: ProjectView) {
+        withContext(Dispatchers.IO) { preview?.refresh() }
+        _ui.update { ui ->
+            ui.copy(
+                view = view,
+                selected = ui.selected?.takeIf { view.clip(it) != null },
+                position = ui.position.coerceAtMost(view.duration),
+            )
+        }
+    }
+
+    /** [edit], waited for: the project after it. What goes wrong is thrown. */
+    suspend fun editNow(body: suspend () -> ProjectView?): ProjectView? = edits.withLock {
+        _ui.update { it.copy(busy = true) }
+        try {
+            body()?.also { show(it) }
+        } finally {
+            _ui.update { it.copy(busy = false) }
+        }
+    }
+
+    /** The frame under the playhead drawn again: something it shows was found. */
+    suspend fun refreshPreview() {
+        withContext(Dispatchers.IO) { runCatching { preview?.refresh() } }
+    }
+
+    fun tell(message: String) = say(message)
+
+    /** Volumes that were measured: high ones do not break up. */
+    fun matched(volumes: Map<String, Double>) = _ui.update { it.copy(matched = it.matched + volumes) }
 
     private suspend fun apply(command: JSONObject) = api.apply(path, command)
 
@@ -742,11 +763,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** The colour of the selected clip mended, or with none selected of every video and photo filmed. */
     fun autoColour() {
         val view = _ui.value.view ?: return
-        fun picture(clip: Clip) = clip.kind == ClipKind.Video || clip.kind == ClipKind.Image
-        // What an agent drew is as it should be.
-        fun drawn(clip: Clip) = view.mediaOf(clip)?.path.orEmpty().let { "/IA/" in it && "/${Linux.MATERIAL}/" !in it }
-        val clips = selectedClip()?.let(::listOf) ?: view.clips.filter { picture(it) && !drawn(it) }
-        if (clips.none(::picture)) return say(t(R.string.phoneEditor_selectClipFirst))
+        val clips = selectedClip()?.let(::listOf) ?: filmed(view)
+        if (clips.none { it.kind == ClipKind.Video || it.kind == ClipKind.Image }) return say(t(R.string.phoneEditor_selectClipFirst))
         say(t(R.string.phoneColour_looking))
         measured(R.string.phoneColour_title) {
             val looks = measurer.measure(colour = clips.map { it.id }).looks.filterValues { it.isNotEmpty() }
@@ -754,18 +772,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             if (looks.isEmpty()) return@measured say(t(R.string.phoneColour_fine))
             change(t(R.string.phoneColour_title)) {
                 val now = _ui.value.view ?: return@change null
-                apply(
-                    Commands.batch(
-                        looks.mapNotNull { (id, params) ->
-                            val clip = now.clip(id) ?: return@mapNotNull null
-                            val chain = clip.videoEffects.map { JSONObject(it.raw.toString()) }.toMutableList()
-                            val panel = chain.firstOrNull { it.optString("id") == ADJUST } ?: AppliedEffect.fresh(ADJUST).also { chain.add(0, it) }
-                            val knobs = panel.optJSONObject("params") ?: JSONObject().also { panel.put("params", it) }
-                            params.forEach { (key, value) -> knobs.put(key, value) }
-                            Commands.setChain(id, "videoEffects", chain)
-                        },
-                    ),
-                )
+                apply(Commands.batch(colourCommands(now, looks)))
             }
             say(getApplication<Application>().getString(R.string.phoneColour_done, looks.size))
         }
@@ -995,6 +1002,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.phoneCover_title)) { apply(Commands.setCover(time = at)) }
     }
 
+    /** The frame at [time] as the cover, the playhead there to see it. */
+    fun setCoverAt(time: Double) {
+        scrubTo(time)
+        change(t(R.string.phoneCover_title)) { apply(Commands.setCover(time = time)) }
+    }
+
     /** A picture from the phone as the cover, copied in so the project keeps it. */
     fun setCoverPicture(uri: Uri?) {
         if (uri == null) return
@@ -1146,8 +1159,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * (`preview.frame` to a PNG in the folder) and its length, written as
      * the editor closes.
      */
-    private suspend fun writeCard() {
-        val view = _ui.value.view ?: return
+    private suspend fun writeCard() = writeCard(path, _ui.value.view ?: return)
+
+    /** The same for any open project: a Short just made is not opened here. */
+    suspend fun writeCard(path: String, view: ProjectView) {
         val folder = File(path)
         try {
             File(folder, CARD).writeText(
@@ -1194,13 +1209,30 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 }
 
-/** What an agent may call that changes nothing on screen. */
 /** The colour panel, as the engine calls its package. */
 private const val ADJUST = "concat.adjust"
+
+/** The videos and photos that were filmed: what an agent drew is as it should be. */
+internal fun filmed(view: ProjectView): List<Clip> = view.clips.filter { clip ->
+    val drawn = view.mediaOf(clip)?.path.orEmpty().let { "/IA/" in it && "/${Linux.MATERIAL}/" !in it }
+    (clip.kind == ClipKind.Video || clip.kind == ClipKind.Image) && !drawn
+}
+
+/** The colour panel of each clip in [looks] set to what was measured, its other knobs and effects as they were. */
+internal fun colourCommands(view: ProjectView, looks: Map<String, Map<String, Double>>): List<JSONObject> = looks.mapNotNull { (id, params) ->
+    val clip = view.clip(id) ?: return@mapNotNull null
+    val chain = clip.videoEffects.map { JSONObject(it.raw.toString()) }.toMutableList()
+    val panel = chain.firstOrNull { it.optString("id") == ADJUST } ?: AppliedEffect.fresh(ADJUST).also { chain.add(0, it) }
+    val knobs = panel.optJSONObject("params") ?: JSONObject().also { panel.put("params", it) }
+    params.forEach { (key, value) -> knobs.put(key, value) }
+    Commands.setChain(id, "videoEffects", chain)
+}
+
+/** What an agent may call that changes nothing on screen. */
 
 private val AGENT_READS = setOf(
     "version", "project.list", "project.get", "project.document", "project.cover", "media.probe", "media.peaks",
     "media.filmstrip", "preview.frame", "export.status", "models.list", "captions.list", "captions.styles",
     "shapes.list", "clips.bounds", "catalogue.list", "template.list", "project.save",
-    "fillers.find", "pauses.find", "sound.around", "cutout.find", "cutout.cancel", "clips.measure", "voices.list", "speech.speak",
+    "fillers.find", "pauses.find", "sound.around", "cutout.find", "cutout.cancel", "clips.measure", "voice.clean", "picture.follow", "cover.find", "task.cancel", "voices.list", "speech.speak",
 )
