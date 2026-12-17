@@ -74,8 +74,10 @@ for n in 2 3 4 5 6 7 8 9; do shot 6 "mano-fondo-$n"; says | grep -E "Quitando|De
 shot 1 mano-fondo-listo
 # Another background, out of the phone's own gallery.
 tap "Poner otro fondo"; shot 8 mano-galeria; says | head -20
+# Android 11's own file picker does not take adb's taps on a file: by keys.
+by_keys() { adb shell dumpsys window | grep mCurrentFocus | grep -q documentsui || return 0; for _ in 1 2 3 4 5 6; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; done; adb shell input keyevent KEYCODE_ENTER; sleep 4; adb shell dumpsys window | grep mCurrentFocus | grep -q documentsui && echo "the picker did not take the keys" || echo "picked with the keys"; }
 photo() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE 'content-desc="(Photo|Foto|Media item|.*taken on|.*tomada)[^"]*"|text="foto\.jpg"' | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {y=int(($2+$4)/2); if ($4-$2<120) y-=210; print int(($1+$3)/2), y}'; }
-at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }; echo "photo at: $at"; if [ -n "$at" ]; then adb shell input swipe $at $at 80; sleep 3; adb logcat -d -t 400 | grep -iE "documentsui|PickActivity|picker" | tail -12; else shot 1 galeria-sin-foto; adb shell input keyevent KEYCODE_BACK; fi; shot 10 mano-otro-fondo; says | tr '\n' ' '; echo
+at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }; echo "photo at: $at"; if [ -n "$at" ]; then adb shell input swipe $at $at 80; sleep 4; by_keys; else shot 1 galeria-sin-foto; adb shell input keyevent KEYCODE_BACK; fi; shot 10 mano-otro-fondo; says | tr '\n' ' '; echo
 # A system file picker left open would stay on top of the app.
 adb shell am force-stop com.google.android.documentsui
 adb logcat -d | grep -E "cutout:|levels:|colour:|failed|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | grep -E "concat|corte|Runtime|Fatal" | tail -20

@@ -13,7 +13,7 @@ tap 'Más'; shot 2 copia-menu; says | tail -8 | tr '\n' ' '; echo; tap "Guardar 
 for _ in $(seq 1 30); do sleep 3; [ -n "$(spot '(OK|Aceptar|Entendido)')" ] && break; done; shot 1 copia-guardada; says | tail -6 | tr '\n' ' '; echo; tap '(OK|Aceptar|Entendido)'; sleep 2
 adb shell "ls -la /sdcard/Download" | grep corte
 for _ in 1 2 3 4; do [ -n "$(spot 'Abrir una copia guardada')" ] && break; adb shell input swipe 540 1900 540 900 400; sleep 1; done
-tap "Abrir una copia guardada"; sleep 6; shot 1 copia-elegir; says | head -14 | tr '\n' ' '; echo; tap 'smoke.corte'
+tap "Abrir una copia guardada"; sleep 6; shot 1 copia-elegir; says | head -14 | tr '\n' ' '; echo; tap 'smoke.corte'; sleep 4; by_keys
 for _ in $(seq 1 30); do sleep 3; [ -n "$(spot '(OK|Aceptar|Entendido)')" ] && break; done; shot 1 copia-abierta; says | tail -6 | tr '\n' ' '; echo; tap '(OK|Aceptar|Entendido)'; sleep 2; shot 1 copia-lista
 adb shell "ls -d $files/Concat/copia-*" 2>&1 | tail -2; c=$(adb shell "ls -d $files/Concat/copia-*" 2>/dev/null | tr -d '\r' | tail -1)
 [ -n "$c" ] && { adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$c"; shot 12 copia-proyecto; }
