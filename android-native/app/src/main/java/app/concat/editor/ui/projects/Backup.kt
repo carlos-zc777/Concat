@@ -7,7 +7,7 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.zip.Deflater
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -44,7 +44,7 @@ object Backup {
             if (file.isFile) files[path] = file else if (file.extension.isNotEmpty() && !file.isDirectory) missing += file.name
         }
         val entries = files.entries.withIndex().associate { (index, entry) -> entry.key to "$MEDIA$index-${safe(entry.value.name)}" }
-        val total = files.values.sumOf { it.length() }.coerceAtLeast(1)
+        val total = (files.values.sumOf { it.length() } * 2).coerceAtLeast(1)
         var done = 0L
         ZipOutputStream(out.buffered(1 shl 16)).use { zip ->
             zip.putNextEntry(ZipEntry(FACTS))
@@ -60,20 +60,26 @@ object Backup {
                 }
                 zip.closeEntry()
             }
-            // Videos and photos are packed already: copied as they are, quickly.
-            zip.setLevel(Deflater.NO_COMPRESSION)
+            // Videos and photos are packed already: kept as they are. Not a
+            // lower level for the same deflater: Android 11 wrote a file that
+            // way that could not be opened. Kept, an entry says its size and
+            // sum first, so each file is read twice.
             val buffer = ByteArray(1 shl 18)
-            for ((path, file) in files) {
-                zip.putNextEntry(ZipEntry(entries.getValue(path)))
-                file.inputStream().use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        zip.write(buffer, 0, read)
-                        done += read
-                        progress((done.toDouble() / total).toFloat().coerceAtMost(1f))
-                    }
+            fun pass(file: File, take: (Int) -> Unit) = file.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    take(read)
+                    done += read
+                    progress((done.toDouble() / total).toFloat().coerceAtMost(1f))
                 }
+            }
+            for ((path, file) in files) {
+                val sum = CRC32()
+                var size = 0L
+                pass(file) { read -> sum.update(buffer, 0, read); size += read }
+                zip.putNextEntry(ZipEntry(entries.getValue(path)).apply { method = ZipEntry.STORED; this.size = size; compressedSize = size; crc = sum.value })
+                pass(file) { read -> zip.write(buffer, 0, read) }
                 zip.closeEntry()
             }
         }
