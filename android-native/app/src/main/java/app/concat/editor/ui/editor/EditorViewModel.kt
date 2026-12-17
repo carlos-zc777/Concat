@@ -1159,7 +1159,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * (`preview.frame` to a PNG in the folder) and its length, written as
      * the editor closes.
      */
-    private suspend fun writeCard() = writeCard(path, _ui.value.view ?: return)
+    private suspend fun writeCard() {
+        _ui.value.view?.let { writeCard(path, it) }
+    }
 
     /** The same for any open project: a Short just made is not opened here. */
     suspend fun writeCard(path: String, view: ProjectView) {
