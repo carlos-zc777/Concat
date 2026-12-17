@@ -75,5 +75,5 @@ shot 1 mano-fondo-listo
 # Another background, out of the phone's own gallery.
 tap "Poner otro fondo"; shot 8 mano-galeria; says | head -20
 photo() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE 'content-desc="(Photo|Foto|Media item|.*taken on|.*tomada)[^"]*"|text="foto\.jpg"' | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}'; }
-at=$(photo); echo "photo at: $at"; if [ -n "$at" ]; then adb shell input tap $at; else shot 1 galeria-sin-foto; adb shell input keyevent KEYCODE_BACK; fi; shot 10 mano-otro-fondo; says | tr '\n' ' '; echo
+at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }; echo "photo at: $at"; if [ -n "$at" ]; then adb shell input tap $at; else shot 1 galeria-sin-foto; adb shell input keyevent KEYCODE_BACK; fi; shot 10 mano-otro-fondo; says | tr '\n' ' '; echo
 adb logcat -d | grep -E "cutout:|levels:|colour:|failed|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | grep -E "concat|corte|Runtime|Fatal" | tail -20

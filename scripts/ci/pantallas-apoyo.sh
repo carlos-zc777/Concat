@@ -11,7 +11,7 @@ ask("project_save", path=path)
 PY
 adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/voces"; sleep 10
 tool "Imágenes de apoyo"; shot 3 apoyo-1; says | tr '\n' ' '; echo
-tap Elegir; sleep 7; at=$(photo); echo "photo at: $at"; if [ -n "$at" ]; then adb shell input tap $at; else shot 1 galeria-sin-foto; adb shell input keyevent KEYCODE_BACK; fi; shot 8 apoyo-2; says | tr '\n' ' '; echo; tap Cerrar; sleep 2
+tap Elegir; sleep 7; at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }; echo "photo at: $at"; if [ -n "$at" ]; then adb shell input tap $at; else shot 1 galeria-sin-foto; adb shell input keyevent KEYCODE_BACK; fi; shot 8 apoyo-2; says | tr '\n' ' '; echo; tap Cerrar; sleep 2
 tool Audio; sleep 2; tool "Efectos de sonido"; shot 3 sonidos-1; says | tr '\n' ' '; echo; tap Golpe; sleep 1
 for _ in 1 2; do at=$(spot Poner); adb shell input tap $at; sleep 4; done; shot 1 sonidos-2
 KEY="$key" BASE="$files" OUT="$out" PYTHONPATH=/tmp python3 - <<'PY'

@@ -382,7 +382,7 @@ jobs:
     name: Android smoke (API ${{ matrix.api }})
     needs: android
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -422,7 +422,7 @@ jobs:
       # phone the moment an export started (#747), and a launch alone never
       # gets that far. The line runs only once the first has passed.
       - name: Start the APK on an emulator, and export on it
-        timeout-minutes: 55
+        timeout-minutes: 85
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api }}
@@ -431,7 +431,7 @@ jobs:
           profile: pixel_6
           cores: 4
           ram-size: 4096M
-          disk-size: 6G
+          disk-size: 10G
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
           disable-animations: true

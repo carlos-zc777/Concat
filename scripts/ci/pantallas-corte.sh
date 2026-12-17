@@ -378,18 +378,13 @@ if [ "$api" -ge 33 ]; then
   send 'Que%snumero%ste%sdije?%sSi%sno%slo%ssabes%sdi:%sno%sse'; answered 30; keys_away; shot 1 chat-otro; echo "chat of another project, does not know it:"; says | head -20
 fi
 # A photo handed over with the words: the agent finds it and says what it is.
-tap Adjuntar; shot 2 chat-adjuntar; tap 'Fotos y videos'; sleep 6; at=$(photo); [ -n "$at" ] && adb shell input tap $at; sleep 2; shot 1 chat-galeria
+tap Adjuntar; shot 2 chat-adjuntar; tap 'Fotos y videos'; sleep 6; at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }; if [ -n "$at" ]; then adb shell input tap $at; else adb shell input keyevent KEYCODE_BACK; fi; sleep 2; shot 1 chat-galeria
 tap '(Add|Agregar|Añadir|Listo|Done).*'; shot 5 chat-foto; says | tail -8
 send 'Copia%sese%sarchivo%scon%sel%snombre%scopia.jpg%sy%sdime%ssu%stamano'; answered 60; keys_away; shot 1 chat-foto-respuesta; echo "chat with a photo:"; says | tail -14
 # Away while it works: told when it is done.
 adb shell pm grant $package android.permission.POST_NOTIFICATIONS 2> /dev/null; send 'Cuenta%sdel%s1%sal%s20'; adb shell input keyevent KEYCODE_HOME
 for _ in $(seq 1 24); do sleep 5; adb logcat -d | grep -q "notice:" && break; done; adb logcat -d | grep "notice:" | tail -1; adb shell cmd statusbar expand-notifications; shot 3 aviso; adb shell cmd statusbar collapse
 project smoke; shot 1 chat-vuelta; echo "chat after a restart, straight to it:"; says | head -20
-# An answer that comes while one is elsewhere: a notice says so.
-[ "$api" -ge 33 ] && adb shell pm grant $package android.permission.POST_NOTIFICATIONS
-send 'Responde%ssolo%scon%sla%spalabra%slisto'; adb shell input keyevent KEYCODE_HOME
-for _ in $(seq 1 24); do sleep 5; adb logcat -d | grep -q 'notice:' && break; done; adb logcat -d | grep 'notice:' | tail -2; adb shell cmd statusbar expand-notifications; shot 2 aviso; says | grep -iE 'opencode|listo|termin' | head -5
-adb shell cmd statusbar collapse; sleep 1; adb shell am start -W -n $package/app.concat.editor.MainActivity > /dev/null; sleep 4; shot 1 aviso-vuelta
 send 'Escribe%suna%slista%sde%s300%sanimales'; sleep 15; tap Detener; sleep 4; keys_away; adb logcat -d | grep -E "chat: .*(stopped|answered)" | tail -1; adb shell date; echo "still running: $(adb shell ps -A | grep -c '[o]pencode')"; shot 1 chat-detenido; echo "chat stopped:"; says | tail -8
 tap Director; sleep 2; shot 1 chat-director-1; keys_away; tap Enviar
 for n in 2 3 4 5 6 7 8; do shot 45 "chat-director-$n"; [ -z "$(spot Detener)" ] && break; done; answered 60; shot 1 chat-director-fin; echo "director:"; says | tail -60
