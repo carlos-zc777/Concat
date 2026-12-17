@@ -69,7 +69,7 @@ object Updates {
 
     /** "1.10" is newer than "1.9.2", and "1.9.1" than "1.9". */
     internal fun newer(version: String, than: String): Boolean {
-        fun parts(text: String) = text.split('.').map { it.toIntOrNull() ?: return null }
+        fun parts(text: String): List<Int>? = text.split('.').map { it.toIntOrNull() }.takeIf { null !in it }?.filterNotNull()
         val (a, b) = (parts(version) ?: return false) to (parts(than) ?: return false)
         for (index in 0 until maxOf(a.size, b.size)) {
             val (x, y) = (a.getOrNull(index) ?: 0) to (b.getOrNull(index) ?: 0)
