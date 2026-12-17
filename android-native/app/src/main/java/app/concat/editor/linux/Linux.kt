@@ -13,7 +13,9 @@ import android.provider.OpenableColumns
 import android.util.Log
 import app.concat.editor.R
 import app.concat.editor.agent.AgentDoor
+import app.concat.editor.agent.AgentNotice
 import app.concat.editor.agent.AgentService
+import app.concat.editor.ui.editor.SoundEffect
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -250,6 +252,7 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         if (!at.on) throw IOException(at.error ?: "the door for agents did not open")
         Agents.connect(File(rootfs, "root"), work, at)
         folder.mkdirs()
+        runCatching { SoundEffect.unpack(context, File(work, SoundEffect.FOLDER)) }.onFailure { Log.w(TAG, "the sounds could not be put", it) }
         val animated = there(Agents.animations)
         if (animated) animations(all = false)
         val guide = Agents.GUIDE + if (animated) Agents.ANIMATIONS else Agents.NO_ANIMATIONS
@@ -340,7 +343,7 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
     fun chat(agent: Agent, project: String?): Chat = synchronized(chats) {
         chats.getOrPut(kept(agent.id, project)) {
             val pid = File(tmp, "chat-${mark(project.orEmpty())}-${agent.id}.pid")
-            Chat(agent, project, kept(agent.id, project), scope, pid = pid, run = { request, session, begins ->
+            Chat(agent, project, kept(agent.id, project), scope, pid = pid, ended = { well, words -> AgentNotice.tell(context, agent, well, words) }, run = { request, session, begins ->
                 pid.delete()
                 val talk = agent.talk ?: throw IOException("no chat for ${agent.id}")
                 val folder = folder(project)

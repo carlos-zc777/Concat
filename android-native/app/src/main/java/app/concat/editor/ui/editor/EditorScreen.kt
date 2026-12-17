@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words, Panel.Repeats, Panel.Duck, Panel.Cutout)
@@ -227,6 +227,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
     val pickBackdrop = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         model.setBackdrop(uri)
+    }
+    var wanting by remember { mutableStateOf<Wanted?>(null) }
+    val pickWanted = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        wanting?.let { model.placeWanted(it, uri) }
+        wanting = null
     }
     val pickReplacementSound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         model.replace(uri)
@@ -429,6 +434,14 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Speech -> {
                                     LaunchedEffect(Unit) { voices.refresh() }
                                     SpeechSheet(speech, model, ownVoices.voices, onVoices = { panel = Panel.Voices }, onDismiss = close)
+                                }
+                                Panel.Sounds -> SoundsPanel(model::placeEffect, close)
+                                Panel.Support -> {
+                                    LaunchedEffect(Unit) { model.readWanted() }
+                                    SupportPanel(ui.wanted, model, onPick = {
+                                        wanting = it
+                                        pickWanted.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    }, onAgents = onAgents, onClose = close)
                                 }
                                 Panel.Voices -> {
                                     // The clip to take a voice from: the selected one, or the one that speaks under the playhead.
@@ -734,6 +747,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
                 Tool(ConcatIcons.TextMark, stringResource(R.string.common_text)) { a.setMenu(Menu.Text) },
                 Tool(ConcatIcons.Sticker, stringResource(R.string.mediaPane_stickers), active = panel == Panel.Stickers, onClick = open(Panel.Stickers)),
                 Tool(ConcatIcons.Image, stringResource(R.string.phoneEditor_overlay), onClick = a.addOverlay),
+                Tool(ConcatIcons.Film, stringResource(R.string.phoneSupport_title), active = panel == Panel.Support, onClick = open(Panel.Support)),
                 Tool(ConcatIcons.Sparkle, stringResource(R.string.common_effects), active = panel == Panel.Effects) {
                     a.selectMain()
                     a.openPanel(Panel.Effects)
@@ -757,6 +771,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
             Menu.Audio -> listOf(
                 Tool(ConcatIcons.ChevronLeft, "") { a.setMenu(Menu.Root) },
                 Tool(ConcatIcons.Import, stringResource(R.string.sounds_sounds), onClick = a.addAudio),
+                Tool(ConcatIcons.Music, stringResource(R.string.phoneSounds_title), active = panel == Panel.Sounds, onClick = open(Panel.Sounds)),
                 Tool(ConcatIcons.Meter, stringResource(R.string.phoneLevels_title), active = panel == Panel.Levels, onClick = open(Panel.Levels)),
                 Tool(ConcatIcons.Mic, stringResource(R.string.voiceover_title), active = panel == Panel.Voiceover, onClick = open(Panel.Voiceover)),
                 Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),

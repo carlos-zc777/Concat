@@ -63,6 +63,8 @@ data class EditorUi(
     val cutting: Cutting? = null,
     /** Clips are being listened to or looked at, to set their volume or colour. */
     val measuring: Boolean = false,
+    /** The pictures an agent asked for, still to be picked. */
+    val wanted: List<Wanted> = emptyList(),
     /** The volumes that were measured: high ones do not break up. */
     val matched: Map<String, Double> = emptyMap(),
     /** Each title's and shape's block as the engine painted it, for the transform box. */
@@ -623,6 +625,84 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 at = view.clip(put.id)?.end ?: break
             }
             view
+        }
+    }
+
+    // -- the pictures an agent asks for --
+
+    private val wantedList = WantedList(path)
+
+    fun readWanted() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { wantedList.read() }
+            _ui.update { it.copy(wanted = list) }
+        }
+    }
+
+    fun leaveWanted(one: Wanted) {
+        viewModelScope.launch {
+            // Read again: the agent may have written meanwhile.
+            val list = withContext(Dispatchers.IO) { (wantedList.read() - one).also(wantedList::write) }
+            _ui.update { it.copy(wanted = list) }
+        }
+    }
+
+    /**
+     * A picked photo or video where [one] was asked for: covering the frame,
+     * silent, over the pictures and under the titles.
+     */
+    fun placeWanted(one: Wanted, uri: Uri?) {
+        if (uri == null) return
+        change(t(R.string.phoneSupport_title)) {
+            val file = withContext(Dispatchers.IO) { copyIn(uri) }
+            val after = api.import(path, file.absolutePath)
+            val media = after.createdId ?: after.media.firstOrNull { File(it.path).name == file.name }?.id ?: return@change after
+            val end = one.start + one.duration
+            fun picture(clip: Clip) = clip.kind == ClipKind.Video || clip.kind == ClipKind.Image
+            val main = mainTrackIndex(after)
+            // A lane of pictures alone with room there, or a new one over the highest that has any.
+            val room = after.tracks.withIndex().firstOrNull { (index, track) ->
+                val on = after.clips.filter { it.trackId == track.id }
+                index > main && on.isNotEmpty() && on.all(::picture) && on.none { it.start < end && it.end > one.start }
+            }?.value
+            val highest = after.tracks.lastOrNull { track -> after.clips.any { it.trackId == track.id && picture(it) } }
+            val trackId = room?.id ?: run {
+                val lane = apply(if (highest != null) Commands.addTrackAbove(highest.id) else Commands.addTrack(bottom = false))
+                lane.createdId ?: return@change lane
+            }
+            val added = apply(Commands.addClip(media, trackId, one.start, ripple = false))
+            val put = added.clip(added.createdId) ?: return@change added
+            val commands = mutableListOf(Commands.fillFrame(put.id))
+            if (put.kind == ClipKind.Video) commands += Commands.updateClip(put.id, JSONObject().put("muted", true))
+            if (put.kind != ClipKind.Video || put.end > end) commands += Commands.trimClip(put.id, "end", end - put.end, ripple = false)
+            val view = apply(Commands.batch(commands))
+            leaveWanted(one)
+            view
+        }
+    }
+
+    // -- sound effects --
+
+    /** One of Corte's own sounds, its loudest moment at the playhead, or as near as the start lets it. */
+    fun placeEffect(effect: SoundEffect) {
+        val at = (_ui.value.position - effect.peak).coerceAtLeast(0.0)
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) { effect.unpack(getApplication(), File(app.mediaDir, SoundEffect.FOLDER)) }
+            change(t(effect.label)) {
+                val view = _ui.value.view ?: return@change null
+                val known = view.media.firstOrNull { it.path == file.absolutePath }?.id
+                val media = known ?: api.import(path, file.absolutePath).let { after ->
+                    after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath }?.id ?: return@change after
+                }
+                // Sounds share a lane of sounds while they fit on it.
+                val length = api.get(path).media.firstOrNull { it.id == media }?.duration ?: 1.0
+                val lane = view.tracks.firstOrNull { track ->
+                    val on = view.clips.filter { it.trackId == track.id }
+                    on.isNotEmpty() && on.all { clip -> view.mediaOf(clip)?.path.orEmpty().contains("/${SoundEffect.FOLDER}/") } &&
+                        on.none { it.start < at + length && it.end > at }
+                }?.id ?: apply(Commands.addTrack(bottom = true)).createdId ?: return@change null
+                apply(Commands.addClip(media, lane, at, ripple = false))
+            }
         }
     }
 

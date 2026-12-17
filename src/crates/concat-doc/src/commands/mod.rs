@@ -851,6 +851,11 @@ pub enum Command {
         /// Under every other.
         bottom: bool,
     },
+    /// `addTrackAbove`: an empty lane just above another. Answers with it.
+    AddTrackAbove {
+        /// The one under it.
+        lane: LaneId,
+    },
     /// `removeTrack`: a lane and every clip on it. A sequence keeps one.
     RemoveTrack {
         /// The lane.
@@ -1006,7 +1011,7 @@ impl Command {
             } => "Fill frame",
             Command::DetachAudio { .. } => "Detach audio",
             Command::ReattachAudio { .. } => "Reattach audio",
-            Command::AddTrack { .. } => "Add lane",
+            Command::AddTrack { .. } | Command::AddTrackAbove { .. } => "Add lane",
             Command::RemoveTrack { .. } => "Delete lane",
             Command::SetTrackFlag {
                 flag: LaneFlag::Visible,
@@ -1413,6 +1418,12 @@ impl Ed<'_> {
                     place::Stack::Top
                 };
                 let lane = self.new_lane(sequence, at)?;
+                self.out.created = Some(lane.any());
+                Ok(())
+            }
+            C::AddTrackAbove { lane } => {
+                let sequence = self.showing()?;
+                let lane = self.new_lane(sequence, place::Stack::Above(*lane))?;
                 self.out.created = Some(lane.any());
                 Ok(())
             }

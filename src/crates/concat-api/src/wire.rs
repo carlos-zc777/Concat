@@ -2152,6 +2152,10 @@ pub enum Command {
         #[serde(default)]
         bottom: bool,
     },
+    /// An empty lane just above another, under whatever was over it.
+    AddTrackAbove {
+        track_id: String,
+    },
     RemoveTrack {
         track_id: String,
     },
@@ -3099,6 +3103,7 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
         W::DetachAudio { clip_id } => D::DetachAudio { item: id(clip_id)? },
         W::ReattachAudio { clip_id } => D::ReattachAudio { item: id(clip_id)? },
         W::AddTrack { bottom } => D::AddTrack { bottom: *bottom },
+        W::AddTrackAbove { track_id } => D::AddTrackAbove { lane: id(track_id)? },
         W::RemoveTrack { track_id } => D::RemoveTrack {
             lane: id(track_id)?,
         },

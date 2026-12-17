@@ -299,6 +299,7 @@ PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
 . scripts/ci/pantallas-fondo.sh
 . scripts/ci/pantallas-voz.sh
+. scripts/ci/pantallas-apoyo.sh
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }
@@ -378,6 +379,9 @@ fi
 tap Adjuntar; shot 2 chat-adjuntar; tap 'Fotos y videos'; sleep 6; at=$(photo); [ -n "$at" ] && adb shell input tap $at; sleep 2; shot 1 chat-galeria
 tap '(Add|Agregar|Añadir|Listo|Done).*'; shot 5 chat-foto; says | tail -8
 send 'Copia%sese%sarchivo%scon%sel%snombre%scopia.jpg%sy%sdime%ssu%stamano'; answered 60; keys_away; shot 1 chat-foto-respuesta; echo "chat with a photo:"; says | tail -14
+# Away while it works: told when it is done.
+adb shell pm grant $package android.permission.POST_NOTIFICATIONS 2> /dev/null; send 'Cuenta%sdel%s1%sal%s20'; adb shell input keyevent KEYCODE_HOME
+for _ in $(seq 1 24); do sleep 5; adb logcat -d | grep -q "notice:" && break; done; adb logcat -d | grep "notice:" | tail -1; adb shell cmd statusbar expand-notifications; shot 3 aviso; adb shell cmd statusbar collapse
 project smoke; shot 1 chat-vuelta; echo "chat after a restart, straight to it:"; says | head -20
 send 'Escribe%suna%slista%sde%s300%sanimales'; sleep 15; tap Detener; sleep 4; keys_away; adb logcat -d | grep -E "chat: .*(stopped|answered)" | tail -1; adb shell date; echo "still running: $(adb shell ps -A | grep -c '[o]pencode')"; shot 1 chat-detenido; echo "chat stopped:"; says | tail -8
 tap Director; sleep 2; shot 1 chat-director-1; keys_away; tap Enviar

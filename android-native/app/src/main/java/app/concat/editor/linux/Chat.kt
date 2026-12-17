@@ -49,6 +49,8 @@ class Chat internal constructor(
     private val run: (request: String, session: String, begins: Boolean) -> Process,
     /** Where a running agent leaves its number, to end it by. */
     private val pid: File,
+    /** Told when an answer ended by itself: whether it went well, and its last words. */
+    private val ended: (well: Boolean, words: String) -> Unit = { _, _ -> },
 ) {
     private var session: String? = null
     @Volatile private var process: Process? = null
@@ -103,6 +105,7 @@ class Chat internal constructor(
             }
             _state.update { it.copy(since = null) }
             keep()
+            if (!stopping && !over) ended(trouble == null, _state.value.said.lastOrNull { it.who == Who.Agent }?.text.orEmpty())
         }
     }
 

@@ -3,6 +3,10 @@
 package app.concat.editor.ui.agents
 
 import android.net.Uri
+import app.concat.editor.agent.AgentNotice
+import android.os.Build
+import android.content.Context
+import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,6 +112,16 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
     }
     val pickPictures = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20), ::hand)
     val pickSounds = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::hand)
+    // Asked once, with the first request: it is for leaving while the agent works.
+    val context = LocalContext.current
+    val askNotices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun notices() {
+        val asked = context.getSharedPreferences("agents", Context.MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT < 33 || AgentNotice.allowed(context) || asked.getBoolean("notices", false)) return
+        asked.edit().putBoolean("notices", true).apply()
+        askNotices.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    LaunchedEffect(Unit) { AgentNotice.clear(context) }
     val since = state.since
     val list = rememberLazyListState()
     // One's own words are always seen, wherever one had scrolled to.
@@ -193,6 +207,7 @@ fun ChatPane(chat: Chat, requests: List<Pair<String, String>>, onAccount: () -> 
                         if (since != null) chat.stop() else {
                             chat.ask(words.text, files)
                             files = emptyList()
+                            notices()
                             words = TextFieldValue()
                         }
                     },
@@ -341,6 +356,7 @@ private fun stepName(name: String): String = stringResource(
         StepKind.Levels -> R.string.phoneSteps_levels
         StepKind.Colour -> R.string.phoneSteps_colour
         StepKind.Voice -> R.string.phoneSteps_voice
+        StepKind.Support -> R.string.phoneSteps_support
         StepKind.Add -> R.string.phoneSteps_add
         StepKind.Edit -> R.string.phoneSteps_edit
         StepKind.Undo -> R.string.phoneSteps_undo

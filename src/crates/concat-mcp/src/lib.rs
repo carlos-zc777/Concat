@@ -24,6 +24,7 @@ mod polish;
 pub mod protocol;
 mod review;
 pub mod say;
+mod support;
 mod schema;
 pub mod summary;
 pub mod tools;

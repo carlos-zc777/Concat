@@ -95,6 +95,8 @@ pub enum Action {
     Voices,
     /// Words read aloud, as [`crate::say`].
     Say,
+    /// The pictures a person is asked for, as [`crate::support`].
+    Support,
 }
 
 /// How a reply is shown to the agent.
@@ -574,6 +576,15 @@ pub fn catalogue() -> Vec<Tool> {
             action: Action::Polish(crate::polish::Polish::Colour),
         },
         Tool {
+            name: "support_pictures",
+            title: "Ask for pictures",
+            description: "Says where the video wants a picture or a clip over it to show what is being said (b-roll), for the person to choose: you cannot see their gallery. Each is {start, duration, what}; they find the list in the editor and pick one for each, which lands there by itself over the main picture and under the titles. Use it when asked for support pictures, or for points of an approved plan that need them. Do it after the cuts, as the times do not follow them. Without `pictures` it gives the list as it stands: the ones already picked are gone from it.",
+            read_only: false,
+            destructive: false,
+            idempotent: true,
+            action: Action::Support,
+        },
+        Tool {
             name: "voices_list",
             title: "List the voices",
             description: "The voices there are to read text aloud with: the ones the person saved in the app (their own, or somebody's who agreed), and whether the phone's is there. Call it before `speech_say`.",
@@ -781,6 +792,7 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         Action::Polish(what) => Some(crate::polish::schema(what)),
         Action::Voices => Some(crate::say::voices_schema()),
         Action::Say => Some(crate::say::say_schema()),
+        Action::Support => Some(crate::support::schema()),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -898,6 +910,7 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         Action::Polish(what) => crate::polish::polish(what, &arguments, backend).map(Outcome::json),
         Action::Voices => crate::say::voices(backend).map(Outcome::json),
         Action::Say => crate::say::say(&arguments, backend).map(Outcome::json),
+        Action::Support => crate::support::pictures(&arguments, backend).map(Outcome::json),
         Action::LaneCut => {
             let request = crate::pauses::cut(&arguments, backend)?;
             let result = backend.call(request)?;
@@ -1282,6 +1295,7 @@ mod tests {
             ("scenes_find", json!({ "path": "/tmp/Cut", "clipId": "c1", "from": 12.5 })),
             ("pauses_find", json!({ "path": "/tmp/Cut", "longerThan": 0.5 })),
             ("voices_list", json!({})),
+            ("support_pictures", json!({ "path": "/tmp/Cut", "pictures": [{ "start": 3.0, "duration": 2.5, "what": "hormigas" }] })),
             ("speech_say", json!({ "path": "/tmp/Cut", "text": "Hola a todos.", "voice": "phone", "start": 2.0 })),
             ("background_remove", json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "subject": "person" })),
             ("volume_match", json!({ "path": "/tmp/Cut", "voices": ["c1"], "music": ["c2"] })),
@@ -1359,7 +1373,8 @@ mod tests {
                 | Action::Review
                 | Action::Scenes
                 | Action::Polish(_)
-                | Action::Say => {
+                | Action::Say
+                | Action::Support => {
                     request("project.get", json!({ "path": sample["path"] }))
                 }
             };
