@@ -50,6 +50,22 @@ pub enum Auto {
 /// The jobs under way: the tool and the project each is for.
 static JOBS: Mutex<BTreeMap<String, (Auto, String)>> = Mutex::new(BTreeMap::new());
 
+/// What each Short being made was cut on, by its project: said when done.
+static CUT: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
+
+/// How far a Short's start goes back to the start of its sentence, at
+/// most; further, it goes on to the next one.
+const BACK: f64 = 8.0;
+/// How far a Short's end goes on to the end of its sentence, at most;
+/// further, it goes back to the one before.
+const ON: f64 = 20.0;
+/// The longest a Short may be: YouTube's three minutes.
+const LONGEST: f64 = 180.0;
+/// The shortest a Short is cut down to when its end goes back.
+const SHORTEST: f64 = 5.0;
+/// Words said back from a Short's start and end.
+const SAID: usize = 8;
+
 /// A tool's arguments.
 pub(crate) fn schema(what: Auto) -> Value {
     let shapes: Vec<&str> = SHAPES.iter().map(|shape| shape.0).collect();
@@ -168,16 +184,21 @@ pub(crate) fn auto(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> 
         }
         Auto::Short => {
             let nobody = lay(&path, &event, backend)?;
+            let cut = CUT.lock().ok().and_then(|mut cut| cut.remove(&path)).unwrap_or_default();
             ask(backend, json!({ "method": "project.close", "path": path, "save": true }))?;
             // Opened once more, so the list of projects knows its new shape.
             ask(backend, json!({ "method": "project.open", "path": path }))?;
             ask(backend, json!({ "method": "project.close", "path": path }))?;
-            Ok(json!({
+            let mut done = json!({
                 "state": "done",
                 "project": path,
                 "nobody": nobody,
                 "note": "the person finds it in the app's list of projects; open it with project_open to go on with it",
-            }))
+            });
+            if let (Some(done), Some(cut)) = (done.as_object_mut(), cut.as_object()) {
+                done.extend(cut.clone());
+            }
+            Ok(done)
         }
     }
 }
@@ -224,7 +245,24 @@ fn start(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> Result<Opt
                     .and_then(Value::as_f64)
                     .ok_or_else(|| ApiError::invalid(format!("invalid arguments: missing field `{key}`")))
             };
-            let (from, to) = (number("start")?, number("end")?);
+            let (asked_from, asked_to) = (number("start")?, number("end")?);
+            let view = summary::view(&ask(backend, json!({ "method": "project.get", "path": path }))?);
+            let words = crate::hear::lane(&view, None)
+                .ok()
+                .and_then(|(_, pieces)| crate::hear::heard(&path, &pieces));
+            let (from, to, cut) = match words.as_deref().and_then(|words| sentences(words, asked_from, asked_to)) {
+                Some(snap) => (snap.start, snap.end, json!({
+                    "start": snap.start,
+                    "end": snap.end,
+                    "moved": (snap.start - asked_from).abs() > 0.05 || (snap.end - asked_to).abs() > 0.05,
+                    "opens": snap.opens,
+                    "closes": snap.closes,
+                    "cutNote": "start and end were moved to whole sentences: read `opens` and `closes`; if the idea is still unfinished, make it again with a later end",
+                })),
+                None => (asked_from, asked_to, json!({
+                    "cutNote": "not checked against the words: hear this project with speech_hear first, so the Short starts and ends on whole sentences",
+                })),
+            };
             let made = ask(
                 backend,
                 json!({ "method": "project.extract", "path": path, "name": text(arguments, "name")?, "start": from, "end": to }),
@@ -233,6 +271,12 @@ fn start(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> Result<Opt
                 .as_str()
                 .ok_or_else(|| ApiError::failed("the new project did not say where it is"))?
                 .to_owned();
+            if let Ok(mut kept) = CUT.lock() {
+                while kept.len() >= REMEMBERED {
+                    kept.pop_first();
+                }
+                kept.insert(made.clone(), cut);
+            }
             let wanted = arguments.get("shape").and_then(Value::as_str).unwrap_or("9:16");
             shape(&made, Some(wanted), backend)?;
             (follow(&made, Vec::new(), backend)?, made)
@@ -243,6 +287,75 @@ fn start(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> Result<Opt
         .as_str()
         .ok_or_else(|| ApiError::failed("it did not start"))?;
     Ok(Some((job.to_owned(), path)))
+}
+
+/// A Short's stretch moved to whole sentences, and its first and last words.
+#[derive(Debug, PartialEq)]
+struct Snapped {
+    start: f64,
+    end: f64,
+    opens: String,
+    closes: String,
+}
+
+/// Whether `word` ends a sentence.
+fn closes(word: &str) -> bool {
+    word.trim_end_matches(['"', '\'', '»', '”', ')'])
+        .ends_with(['.', '?', '!', '…'])
+}
+
+/// `from`..`to` moved so that it starts where a sentence starts and ends
+/// where one ends, from the `words` heard: a start in the middle of a
+/// sentence goes back to its start, or on to the next when that is more
+/// than [`BACK`] away; an end in the middle goes on to the sentence's end,
+/// or back to the one before when that is more than [`ON`] away or would
+/// make it longer than [`LONGEST`]. None when nothing is said in it, or no
+/// sentence is ever ended.
+fn sentences(words: &[crate::hear::Word], from: f64, to: f64) -> Option<Snapped> {
+    let last = words.len().checked_sub(1)?;
+    let ends = |at: usize| at == last || closes(&words[at].2);
+    if !(0..last).any(|at| closes(&words[at].2)) {
+        return None;
+    }
+    let begins = |at: usize| at == 0 || ends(at - 1);
+    // The first word that is not over by `from`, and the last begun by `to`.
+    let first = words.iter().position(|word| word.1 > from + 0.05)?;
+    let final_ = words.iter().rposition(|word| word.0 < to - 0.05)?;
+    if final_ < first {
+        return None;
+    }
+    let opening = if begins(first) {
+        first
+    } else {
+        let back = (0..first).rev().find(|&at| begins(at)).unwrap_or(0);
+        let next = (first + 1..=final_).find(|&at| begins(at));
+        match next {
+            Some(next) if from - words[back].0 > BACK => next,
+            _ => back,
+        }
+    };
+    let start = if opening == first && from <= words[first].0 { from } else { words[opening].0 };
+    let closing = if ends(final_) {
+        final_
+    } else {
+        let on = (final_..=last).find(|&at| ends(at)).unwrap_or(last);
+        let back = (opening..final_).rev().find(|&at| ends(at) && words[at].1 - start >= SHORTEST);
+        let fits = words[on].1 - to <= ON && words[on].1 - start <= LONGEST;
+        match back {
+            Some(back) if !fits => back,
+            _ => on,
+        }
+    };
+    let end = if closing == final_ && to >= words[final_].1 { to } else { words[closing].1 };
+    let said = |range: std::ops::RangeInclusive<usize>| {
+        words[range].iter().map(|word| word.2.as_str()).collect::<Vec<_>>().join(" ")
+    };
+    Some(Snapped {
+        start,
+        end,
+        opens: said(opening..=(opening + SAID - 1).min(closing)),
+        closes: said(closing.saturating_sub(SAID - 1).max(opening)..=closing),
+    })
 }
 
 /// The project's frame made `wanted`, its rate kept.
@@ -317,4 +430,67 @@ fn lay(path: &str, event: &Value, backend: &mut dyn Backend) -> Result<Vec<Value
     }
     batch(path, &commands, backend)?;
     Ok(nobody)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(text: &str) -> Vec<crate::hear::Word> {
+        text.split_whitespace()
+            .enumerate()
+            .map(|(at, word)| (at as f64, at as f64 + 1.0, word.to_owned()))
+            .collect()
+    }
+
+    const TALK: &str = "Hola a todos. Hoy les cuento algo. Las hormigas cultivan hongos desde hace millones de años. Nadie se lo enseñó. Y funciona.";
+
+    #[test]
+    fn an_end_in_the_middle_of_a_sentence_goes_on_to_its_end() {
+        let words = said(TALK);
+        // "Las" is word 7 and the sentence ends at "años." (word 15).
+        let snap = sentences(&words, 7.0, 11.5).expect("a stretch");
+        assert_eq!((snap.start, snap.end), (7.0, 16.0));
+        assert!(snap.closes.ends_with("años."), "{snap:?}");
+        assert!(snap.opens.starts_with("Las hormigas"), "{snap:?}");
+    }
+
+    #[test]
+    fn a_start_in_the_middle_of_a_sentence_goes_back_to_its_start() {
+        let words = said(TALK);
+        let snap = sentences(&words, 9.5, 16.0).expect("a stretch");
+        assert_eq!((snap.start, snap.end), (7.0, 16.0));
+    }
+
+    #[test]
+    fn a_start_far_into_a_long_sentence_goes_on_to_the_next() {
+        let long = format!("Uno dos tres cuatro cinco seis siete ocho nueve diez once doce. {TALK}");
+        let words = said(&long);
+        let snap = sentences(&words, 10.0, 30.0).expect("a stretch");
+        assert_eq!(snap.start, 12.0);
+        assert!(snap.opens.starts_with("Hola"), "{snap:?}");
+    }
+
+    #[test]
+    fn an_end_too_far_from_the_sentences_end_goes_back_to_the_one_before() {
+        let tail: Vec<String> = (0..40).map(|at| format!("palabra{at}")).collect();
+        let long = format!("{TALK} Entonces {} fin.", tail.join(" "));
+        let words = said(&long);
+        let snap = sentences(&words, 0.0, 26.0).expect("a stretch");
+        assert_eq!(snap.end, 22.0);
+        assert!(snap.closes.ends_with("funciona."), "{snap:?}");
+    }
+
+    #[test]
+    fn a_stretch_on_whole_sentences_stays_as_it_was() {
+        let words = said(TALK);
+        let snap = sentences(&words, 7.0, 16.0).expect("a stretch");
+        assert_eq!((snap.start, snap.end), (7.0, 16.0));
+    }
+
+    #[test]
+    fn words_without_stops_cannot_be_cut_on() {
+        assert_eq!(sentences(&said("hola a todos hoy les cuento algo"), 1.0, 4.0), None);
+        assert_eq!(sentences(&[], 1.0, 4.0), None);
+    }
 }

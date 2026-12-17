@@ -607,7 +607,7 @@ pub fn catalogue() -> Vec<Tool> {
         Tool {
             name: "short_make",
             title: "Make a Short of a stretch",
-            description: "Makes a project of its own out of one stretch of the timeline, vertical and following the person unless `shape` says otherwise, and leaves this one as it is. The person finds it in the app's list of projects. Choose `start` and `end` from what is said (`speech_hear`): a whole idea that hooks in its first seconds, 15 to 60 s long, cut in silences. Answers `running` with a `job` to call again with when it takes longer.",
+            description: "Makes a project of its own out of one stretch of the timeline, vertical and following the person unless `shape` says otherwise, and leaves this one as it is. The person finds it in the app's list of projects. Hear the project with `speech_hear` first and choose `start` and `end` from what is said: one whole idea, with a hook in its first seconds, its development and its close, never ending in the middle of an explanation; 15 to 60 s, up to 180 when the idea needs it. A start or end in the middle of a sentence is moved to the sentence's edge: read `opens` and `closes` in the answer and tell the person how each Short begins and ends. Answers `running` with a `job` to call again with when it takes longer.",
             read_only: false,
             destructive: false,
             idempotent: false,

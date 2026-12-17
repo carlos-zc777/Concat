@@ -31,6 +31,7 @@ import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.Peaks
 import app.concat.editor.api.Commands
 import app.concat.editor.api.ConcatApi
 import app.concat.editor.api.JobTracker
@@ -49,6 +50,7 @@ import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Spacing
 import java.io.File
+import app.concat.editor.media.MediaCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -145,6 +147,29 @@ internal fun followCommands(event: JSONObject): List<JSONObject> = event.optJSON
 internal fun mainPictures(view: ProjectView): List<Clip> {
     val main = view.tracks.getOrNull(mainTrackIndex(view))?.id
     return view.clips.filter { it.trackId == main && (it.kind == ClipKind.Video || it.kind == ClipKind.Image) }
+}
+
+/** How far a Short's mark looks for a pause, in seconds either way. */
+private const val PAUSE_REACH = 0.6
+
+/**
+ * The quietest moment of [peaks] within [reach] seconds of [at], a time in
+ * the file: where a cut falls between words. [at] itself when there is no
+ * sound there to measure, or it is as quiet as anything near it.
+ */
+internal fun quietMoment(peaks: Peaks, at: Double, reach: Double): Double {
+    val rate = peaks.perSecond.toDouble()
+    val count = minOf(peaks.min.size, peaks.max.size)
+    if (count == 0 || rate <= 0) return at
+    val here = (at * rate).toInt()
+    val first = maxOf(0, (here - reach * rate).toInt())
+    val last = minOf(count - 1, (here + reach * rate).toInt())
+    if (first > last) return at
+    fun level(index: Int) = peaks.max[index] - peaks.min[index]
+    // The nearest of the quietest, so a mark already in a pause stays put.
+    val quietest = (first..last).minWith(compareBy<Int> { level(it) }.thenBy { kotlin.math.abs(it - here) })
+    if (here in first..last && level(here) <= level(quietest)) return at
+    return (quietest + 0.5) / rate
 }
 
 /** Cuts of one clip that touch, or leave only a flicker between them, as one. */
@@ -250,14 +275,39 @@ class AutoViewModel(application: Application, private val path: String, private 
 
     // -- Shorts --
 
-    fun markFrom() = _ui.update { ui ->
-        val at = editor.ui.value.position
-        ui.copy(from = at, to = ui.to?.takeIf { it > at })
+    fun markFrom() {
+        viewModelScope.launch {
+            val at = inPause(editor.ui.value.position)
+            _ui.update { ui -> ui.copy(from = at, to = ui.to?.takeIf { it > at }) }
+        }
     }
 
-    fun markTo() = _ui.update { ui ->
-        val at = editor.ui.value.position
-        ui.copy(to = at, from = ui.from?.takeIf { it < at })
+    fun markTo() {
+        viewModelScope.launch {
+            val at = inPause(editor.ui.value.position)
+            _ui.update { ui -> ui.copy(to = at, from = ui.from?.takeIf { it < at }) }
+        }
+    }
+
+    /** [at] moved to the quietest moment near it in the sound under it, so a Short is not cut in a word. */
+    private suspend fun inPause(at: Double): Double {
+        val view = editor.ui.value.view ?: return at
+        val clip = view.clips
+            .filter { (it.kind == ClipKind.Video || it.kind == ClipKind.Audio) && at >= it.start && at <= it.start + it.duration }
+            .sortedBy { if (it.trackId == view.tracks.getOrNull(mainTrackIndex(view))?.id) 0 else 1 }
+            .firstOrNull() ?: return at
+        val file = view.media.firstOrNull { it.id == clip.mediaId }?.path ?: return at
+        val peaks = try {
+            api.mediaPeaks(path, file, MediaCache.PER_SECOND)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            return at
+        }
+        val speed = clip.speed.takeIf { it > 0 } ?: 1.0
+        val source = clip.sourceStart + (at - clip.start) * speed
+        val quiet = quietMoment(peaks, source, PAUSE_REACH * speed)
+        return (clip.start + (quiet - clip.sourceStart) / speed).coerceIn(clip.start, clip.start + clip.duration)
     }
 
     /** The stretch marked, as a project of its own in the list of projects. */

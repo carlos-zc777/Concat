@@ -67,6 +67,20 @@ const SPEECH_FLOOR: f32 = 0.1;
 /// is silent: there is no voice in it to look for.
 const SILENCE: f32 = 1e-4;
 
+/// The shortest a kept sample is cut to when it is cut in a pause: more
+/// than the five seconds Chatterbox wants, so the voice is well heard.
+const KEPT_AT_LEAST: f64 = 7.0;
+/// The longest: what Pocket TTS takes a voice from.
+const KEPT_AT_MOST: f64 = 10.0;
+/// How far into the sample it may start instead, to start in a pause.
+const LEAD: f64 = 1.0;
+/// The peak a sample is set to, as the models were shown voices.
+const PEAK: f32 = 0.9;
+/// The most a quiet sample is raised.
+const MOST_GAIN: f32 = 10.0;
+/// The fade at each end, in seconds: no click where it is cut.
+const FADE: f64 = 0.01;
+
 /// One saved voice.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -174,6 +188,7 @@ pub fn save(
             source.display()
         ));
     }
+    let samples = tidy(&samples);
     let created = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
@@ -215,6 +230,48 @@ pub fn save(
         let _ = std::fs::remove_dir_all(&staging);
     }
     written
+}
+
+/// A sample made ready to read a voice from: started in the quietest
+/// moment of its first [`LEAD`] and ended in the quietest between
+/// [`KEPT_AT_LEAST`] and [`KEPT_AT_MOST`] later, so no word is cut in
+/// half, and brought to a [`PEAK`] of its own, so a far or quiet
+/// recording is read as loud as a near one. A sample too short to be cut
+/// is only brought up.
+fn tidy(samples: &[f32]) -> Vec<f32> {
+    let frame = (f64::from(SAMPLE_RATE) * FRAME_SECONDS).round() as usize;
+    let levels: Vec<f32> = samples
+        .chunks(frame)
+        .map(|chunk| (chunk.iter().map(|x| x * x).sum::<f32>() / chunk.len() as f32).sqrt())
+        .collect();
+    let frames = |seconds: f64| (seconds / FRAME_SECONDS).round() as usize;
+    let quietest = |range: std::ops::Range<usize>| {
+        range.min_by(|a, b| levels[*a].total_cmp(&levels[*b]))
+    };
+    let middle = |at: usize| (at * frame + frame / 2).min(samples.len());
+    let total = levels.len();
+    let (start, end) = if total > frames(KEPT_AT_LEAST + LEAD) {
+        let first = quietest(0..frames(LEAD)).unwrap_or(0);
+        let last = quietest(first + frames(KEPT_AT_LEAST)..(first + frames(KEPT_AT_MOST)).min(total))
+            .unwrap_or(total);
+        (if first == 0 { 0 } else { middle(first) }, middle(last))
+    } else {
+        (0, samples.len())
+    };
+    let mut kept = samples[start..end.max(start)].to_vec();
+    let peak = kept.iter().fold(0.0f32, |peak, x| peak.max(x.abs()));
+    if peak > SILENCE {
+        let gain = (PEAK / peak).min(MOST_GAIN);
+        kept.iter_mut().for_each(|x| *x *= gain);
+    }
+    let fade = ((f64::from(SAMPLE_RATE) * FADE) as usize).min(kept.len() / 2);
+    let length = kept.len();
+    for at in 0..fade {
+        let share = at as f32 / fade as f32;
+        kept[at] *= share;
+        kept[length - 1 - at] *= share;
+    }
+    kept
 }
 
 /// What listening to a recording found: how long it is, and where in it
@@ -427,6 +484,26 @@ mod tests {
     /// A description is a line: a blank one is none, a long one is cut at
     /// its cap by characters, never inside one; and a voice saved before
     /// voices had descriptions reads as one without.
+    /// A sample is cut in its pauses, not in a word, and brought up.
+    #[test]
+    fn a_sample_is_cut_in_its_pauses_and_brought_up() {
+        let mut take = tone(0.3, 0.001);
+        for _ in 0..3 {
+            take.extend(tone(4.0, 0.3));
+            take.extend(tone(0.4, 0.001));
+        }
+        let kept = tidy(&take);
+        let seconds = kept.len() as f64 / f64::from(SAMPLE_RATE);
+        // The second pause runs from 8.7 to 9.1 s; it starts in the first, before 0.3 s.
+        assert!((8.4..=9.1).contains(&seconds), "{seconds}");
+        let peak = kept.iter().fold(0.0f32, |peak, x| peak.max(x.abs()));
+        assert!((peak - PEAK).abs() < 0.01, "{peak}");
+        assert!(kept[0].abs() < 1e-3 && kept[kept.len() - 1].abs() < 1e-3);
+        // Too short to cut: only brought up.
+        let short = tidy(&tone(3.0, 0.1));
+        assert_eq!(short.len(), tone(3.0, 0.1).len());
+    }
+
     #[test]
     fn a_voice_description_is_one_capped_line() {
         let dir = scratch("describe");

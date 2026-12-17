@@ -39,7 +39,27 @@ pub(crate) struct Piece {
 
 /// The lanes being heard, by job: a lane edited meanwhile does not move the
 /// words of the one that was heard.
-static LANES: Mutex<BTreeMap<String, Vec<Piece>>> = Mutex::new(BTreeMap::new());
+static LANES: Mutex<BTreeMap<String, (String, Vec<Piece>)>> = Mutex::new(BTreeMap::new());
+
+/// One word heard: where it starts and ends on the timeline, and what it is.
+pub(crate) type Word = (f64, f64, String);
+
+/// What was last heard in each project: the lane as it was then, and its
+/// words. `short_make` cuts on them, while the lane has not moved.
+static HEARD: Mutex<BTreeMap<String, (Vec<Piece>, Vec<Word>)>> = Mutex::new(BTreeMap::new());
+
+/// The words last heard in `path`, if its lane is still `pieces`.
+pub(crate) fn heard(path: &str, pieces: &[Piece]) -> Option<Vec<Word>> {
+    let heard = HEARD.lock().ok()?;
+    let (then, words) = heard.get(path)?;
+    let same = then.len() == pieces.len()
+        && then.iter().zip(pieces).all(|(a, b)| {
+            (a.start - b.start).abs() < 1e-3
+                && (a.duration - b.duration).abs() < 1e-3
+                && (a.speed - b.speed).abs() < 1e-6
+        });
+    same.then(|| words.clone())
+}
 
 /// The tool's arguments.
 pub(crate) fn schema() -> Value {
@@ -77,7 +97,7 @@ pub(crate) fn hear(arguments: &Value, backend: &mut dyn Backend) -> Result<Value
             "note": "still hearing: call speech_hear again with this job",
         }));
     };
-    let pieces = LANES
+    let (heard_in, pieces) = LANES
         .lock()
         .ok()
         .and_then(|mut lanes| lanes.remove(&job))
@@ -109,9 +129,22 @@ pub(crate) fn hear(arguments: &Value, backend: &mut dyn Backend) -> Result<Value
             })
             .collect()
     };
+    let words = placed("words");
+    let kept: Vec<Word> = words
+        .iter()
+        .filter_map(|word| {
+            Some((word[0].as_f64()?, word[1].as_f64()?, word[2].as_str()?.to_owned()))
+        })
+        .collect();
+    if let Ok(mut heard) = HEARD.lock() {
+        while heard.len() >= REMEMBERED && !heard.contains_key(&heard_in) {
+            heard.pop_first();
+        }
+        heard.insert(heard_in, (pieces.clone(), kept));
+    }
     Ok(json!({
         "state": "done",
-        "words": placed("words"),
+        "words": words,
         "fillers": placed("fillers"),
         "note": "each is [start, end, text], in seconds on the timeline; a word's stretch takes in half the pause on each side of it",
     }))
@@ -162,7 +195,7 @@ fn start(
         while lanes.len() >= REMEMBERED {
             lanes.pop_first();
         }
-        lanes.insert(job.clone(), pieces);
+        lanes.insert(job.clone(), (path.to_owned(), pieces));
     }
     Ok(job)
 }

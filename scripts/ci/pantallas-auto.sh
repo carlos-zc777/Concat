@@ -37,6 +37,10 @@ try:
     ask("project_save", path=path)
     covers = wait("covers_find", path=path, count=4)
     wait("voice_clean", path=path, clipIds=[clip["id"]])
+    # Heard first, so the Short is cut on whole sentences; then once more from the middle of words.
+    heard = ask("speech_hear", path=path, language="en")
+    while heard.get("state") == "running": heard = ask("speech_hear", path=path, job=heard["job"])
+    print("auto: heard:", " ".join(word[2] for word in heard.get("words", [])), [w[:2] for w in heard.get("words", [])][:40])
     made = wait("short_make", path=path, name="El récord", start=4.0, end=14.0).get("project")
     if made:
         view = ask("project_open", path=made); view = ask("timeline_read", path=made)

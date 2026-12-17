@@ -32,8 +32,14 @@ began=$(date +%s)
 # The only one left to download in the list.
 tap Descargar; shot 5 voz-descargando
 for _ in $(seq 1 120); do says | grep -qE '^[0-9]+%$' || break; sleep 5; done; echo "voz: model in $(($(date +%s) - began)) s"
-tap "Qué se debe decir"; sleep 1; adb shell "input text 'Hola%sa%stodos,%shoy%svamos%sa%shablar%sde%slas%shormigas%sy%sde%ssus%scultivos.'"; keys_away; shot 1 voz-4; began=$(date +%s); tap Poner; shot 3 voz-leyendo
-for _ in $(seq 1 60); do says | grep -qE 'Leyendo|Preparando' || break; sleep 2; done; echo "voz: read in $(($(date +%s) - began)) s"; shot 3 voz-5; says | tr '\n' ' '; echo
+tap "Qué se debe decir"; sleep 1; adb shell "input text 'Hola%sa%stodos,%shoy%svamos%sa%shablar%sde%slas%shormigas%sy%sde%ssus%scultivos.'"; keys_away; shot 1 voz-4; began=$(date +%s); tap Leer; shot 3 voz-leyendo
+for _ in $(seq 1 60); do says | grep -qE 'Leyendo|Preparando' || break; sleep 2; done; echo "voz: read in $(($(date +%s) - began)) s"; shot 1 voz-opcion-1; says | tr '\n' ' '; echo
+# A second take of the same text, both listed, and the second one used.
+tap "Otra opción"; sleep 3
+for _ in $(seq 1 60); do says | grep -qE 'Leyendo|Preparando' || break; sleep 2; done; shot 1 voz-opciones; echo "voz: takes: $(says | grep -cE '^Opción [0-9]+$')"
+at=$(adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -E 'text="Usar"' | sed -n 2p | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}')
+if [ -n "$at" ]; then adb shell input tap $at; else echo "not on screen: the second Usar"; fi
+shot 3 voz-5; says | tr '\n' ' '; echo
 adb logcat -d | grep -E "tts:|voice:|voices failed|not saved|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
 KEY="$key" BASE="$files" PYTHONPATH=/tmp python3 - <<'PY'
 from puerta import *

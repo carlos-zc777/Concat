@@ -4,6 +4,7 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import android.media.MediaPlayer
 import java.util.Locale
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.GhostButton
@@ -70,6 +71,10 @@ data class SpeechUi(
     val stage: String = "",
     val fraction: Float = 0f,
     val error: String? = null,
+    /** Reads of the text in the person's own voice, each a little different, for them to pick one. */
+    val takes: List<String> = emptyList(),
+    /** The take being listened to. */
+    val playing: String? = null,
 )
 
 /**
@@ -84,6 +89,9 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
     private var editor: EditorViewModel? = null
     private var at = 0.0
     private var finished: (() -> Unit)? = null
+    /** The read under way is a take to listen to, not a clip for the timeline. */
+    private var asTake = false
+    private var player: MediaPlayer? = null
 
     init {
         viewModelScope.launch { api.rawEvents.collect { tracker.offer(it) } }
@@ -94,6 +102,12 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
             "speech.progress" -> _ui.update { it.copy(stage = event.optString("stage"), fraction = event.optDouble("fraction", 0.0).toFloat()) }
             "speech.done" -> {
                 tracker.stop()
+                if (asTake) {
+                    val file = event.optString("file")
+                    _ui.update { it.copy(running = false, takes = it.takes + file) }
+                    play(file)
+                    return
+                }
                 _ui.update { it.copy(running = false, text = "") }
                 editor?.placeSound(event.optString("file"), at, getApplication<Application>().getString(R.string.phoneSpeech_readAloud))
                 finished?.invoke()
@@ -106,20 +120,78 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         }
     }
 
-    fun setText(text: String) = _ui.update { it.copy(text = text) }
-    fun chooseModel(id: String) = _ui.update { it.copy(model = id, own = it.own.takeIf { _ -> id == OWN_VOICE_MODEL }) }
-    fun chooseVoice(id: Int) = _ui.update { it.copy(voice = id, own = null) }
-    fun chooseOwn(voice: OwnVoice?) = _ui.update { if (voice == null) it.copy(own = null) else it.copy(own = voice, model = OWN_VOICE_MODEL) }
-    fun chooseLanguage(code: String) = _ui.update { it.copy(language = code) }
+    // The takes are of one text in one voice: another drops them.
+    fun setText(text: String) = _ui.update { if (it.text.trim() == text.trim()) it.copy(text = text) else dropTakes(it).copy(text = text) }
+    fun chooseModel(id: String) = _ui.update { dropTakes(it, it.model != id).copy(model = id, own = it.own.takeIf { _ -> id == OWN_VOICE_MODEL }) }
+    fun chooseVoice(id: Int) = _ui.update { dropTakes(it, it.voice != id || it.own != null).copy(voice = id, own = null) }
+    fun chooseOwn(voice: OwnVoice?) = _ui.update { dropTakes(it, it.own != voice).let { ui -> if (voice == null) ui.copy(own = null) else ui.copy(own = voice, model = OWN_VOICE_MODEL) } }
+    fun chooseLanguage(code: String) = _ui.update { dropTakes(it, it.language != code).copy(language = code) }
+
+    private fun dropTakes(ui: SpeechUi, drop: Boolean = true): SpeechUi {
+        if (!drop || ui.takes.isEmpty()) return ui
+        release()
+        return ui.copy(takes = emptyList(), playing = null)
+    }
+
+    /** The text read once more in the person's own voice, as a take to listen to beside the others. */
+    fun read(editor: EditorViewModel) {
+        if (_ui.value.takes.isEmpty()) at = editor.ui.value.position
+        start(editor, take = true, done = null)
+    }
+
+    /** A take listened to, or stopped. */
+    fun play(file: String) {
+        val was = _ui.value.playing
+        quiet()
+        if (was == file) return
+        runCatching {
+            player = MediaPlayer().apply {
+                setDataSource(file)
+                setOnCompletionListener { quiet() }
+                prepare()
+                start()
+            }
+            _ui.update { it.copy(playing = file) }
+        }.onFailure { quiet() }
+    }
+
+    private fun quiet() {
+        release()
+        _ui.update { it.copy(playing = null) }
+    }
+
+    private fun release() {
+        player?.runCatching { stop() }
+        player?.release()
+        player = null
+    }
+
+    /** The take chosen, on the timeline where the playhead was at the first read. */
+    fun use(file: String, editor: EditorViewModel, done: () -> Unit) {
+        quiet()
+        editor.placeSound(file, at, getApplication<Application>().getString(R.string.phoneSpeech_readAloud))
+        _ui.update { it.copy(takes = emptyList(), text = "") }
+        done()
+    }
+
+    override fun onCleared() {
+        quiet()
+    }
     fun setSpeed(speed: Float) = _ui.update { it.copy(speed = speed) }
 
     fun speak(editor: EditorViewModel, done: () -> Unit) {
+        at = editor.ui.value.position
+        start(editor, take = false, done = done)
+    }
+
+    private fun start(editor: EditorViewModel, take: Boolean, done: (() -> Unit)?) {
         val now = _ui.value
         val model = now.model ?: return
         val voice = now.voice ?: 0
-        if (now.text.isBlank()) return
+        if (now.text.isBlank() || now.running) return
         this.editor = editor
-        at = editor.ui.value.position
+        asTake = take
+        quiet()
         finished = done
         _ui.update { it.copy(running = true, stage = "starting", fraction = 0f, error = null) }
         tracker.expect()
@@ -194,6 +266,10 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, own: List<OwnV
         actions = {
             val place = Modifier.padding(end = 8.dp)
             if (ui.running) GhostButton(stringResource(R.string.common_cancel), onClick = speech::cancel, modifier = place, height = 34.dp)
+            else if (several) AccentButton(
+                stringResource(if (ui.takes.isEmpty()) R.string.phoneVoices_read else R.string.phoneVoices_another), onClick = { speech.read(editor) }, modifier = place,
+                enabled = ui.text.isNotBlank() && model?.downloaded == true, height = 34.dp,
+            )
             else AccentButton(
                 stringResource(R.string.phoneSounds_place), onClick = { speech.speak(editor, onDismiss) }, modifier = place,
                 enabled = ui.text.isNotBlank() && model?.downloaded == true, height = 34.dp,
@@ -214,6 +290,20 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, own: List<OwnV
                     },
                     ui.fraction,
                 )
+            }
+            if (several && ui.takes.isNotEmpty()) {
+                SectionLabel(stringResource(R.string.phoneVoices_takesNote))
+                ui.takes.forEachIndexed { index, take ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.phoneVoices_take, index + 1), color = Palette.text, fontSize = 14.sp)
+                        Spacer(Modifier.weight(1f))
+                        GhostButton(
+                            stringResource(if (ui.playing == take) R.string.phoneVoices_silence else R.string.phoneVoices_listen),
+                            onClick = { speech.play(take) }, height = 34.dp,
+                        )
+                        AccentButton(stringResource(R.string.phoneVoices_use), onClick = { speech.use(take, editor, onDismiss) }, enabled = !ui.running, height = 34.dp)
+                    }
+                }
             }
             OutlinedTextField(
                 value = ui.text,
