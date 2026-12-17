@@ -4,7 +4,7 @@ adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity; sleep 8; type no_guide > /dev/null 2>&1 && no_guide
 for _ in 1 2 3; do [ -n "$(spot 'Video desde un guion')" ] && break; adb shell input swipe 540 1500 540 1000 400; sleep 1; done
 shot 1 guion-inicio; tap "Video desde un guion"; shot 3 guion-1; says | tail -14 | tr '\n' ' '; echo
-tap "Escribe o pega aquí.*"; sleep 2; adb shell input text 'Las%shormigas%scultivan%shongos%sdesde%shace%smillones%sde%sanos.%sLos%salimentan%scon%shojas%sfrescas,%sy%slos%sdefienden%sde%sotras%splagas.%sSon%sgranjeras.'; sleep 1; keys_away
+tap "Escribe o pega aquí.*"; sleep 2; for piece in 'Las%shormigas%scultivan%shongos.%s' 'Los%salimentan%scon%shojas%sfrescas.%s' 'Y%slos%sdefienden%sde%sotras%splagas.'; do adb shell input text "$piece"; sleep 2; done; sleep 1; keys_away
 shot 1 guion-2; for _ in 1 2 3; do [ -n "$(spot Crear)" ] && break; adb shell input swipe 540 1700 540 900 400; sleep 1; done; tap Crear; shot 4 guion-3
 for _ in $(seq 1 30); do sleep 3; [ -n "$(spot Exportar)" ] && break; done; shot 6 guion-4; says | tr '\n' ' '; echo; at() { adb shell input swipe 800 1550 "$1" 1550 600; sleep 3; }
 at 500; shot 1 guion-5; tool "Imágenes de apoyo"; shot 3 guion-6; says | tail -12 | tr '\n' ' '; echo; tap Cerrar; sleep 1
