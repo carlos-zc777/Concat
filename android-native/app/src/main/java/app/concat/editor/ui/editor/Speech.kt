@@ -5,6 +5,8 @@ package app.concat.editor.ui.editor
 
 import android.app.Application
 import java.util.Locale
+import app.concat.editor.ui.components.AccentButton
+import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.api.OwnVoice
 import androidx.compose.foundation.horizontalScroll
@@ -187,12 +189,32 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, own: List<OwnV
         onDismiss()
     }
 
-    ToolPanel(stringResource(R.string.speech_textToSpeech), onClose = close, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+    ToolPanel(
+        stringResource(R.string.speech_textToSpeech), onClose = close, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+        actions = {
+            val place = Modifier.padding(end = 8.dp)
+            if (ui.running) GhostButton(stringResource(R.string.common_cancel), onClick = speech::cancel, modifier = place, height = 34.dp)
+            else AccentButton(
+                stringResource(R.string.phoneSounds_place), onClick = { speech.speak(editor, onDismiss) }, modifier = place,
+                enabled = ui.text.isNotBlank() && model?.downloaded == true, height = 34.dp,
+            )
+        },
+    ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ui.error?.let { Text(it, color = ConcatColors.warn, fontSize = 12.sp) }
+            if (ui.running) {
+                JobProgress(
+                    when (ui.stage) {
+                        "fetching" -> stringResource(R.string.phoneVoices_fetching)
+                        "reading" -> stringResource(R.string.phoneVoices_reading)
+                        else -> stringResource(R.string.phoneVoices_loading)
+                    },
+                    ui.fraction,
+                )
+            }
             OutlinedTextField(
                 value = ui.text,
                 onValueChange = speech::setText,
@@ -230,23 +252,6 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, own: List<OwnV
                     Text("%.2fx".format(ui.speed), color = Palette.accent, fontSize = 12.sp)
                 }
                 Slider(value = ui.speed, onValueChange = speech::setSpeed, valueRange = 0.5f..2f, steps = 5)
-            }
-            if (ui.running) {
-                JobProgress(
-                    when (ui.stage) {
-                        "fetching" -> stringResource(R.string.phoneVoices_fetching)
-                        "reading" -> stringResource(R.string.phoneVoices_reading)
-                        else -> stringResource(R.string.phoneVoices_loading)
-                    },
-                    ui.fraction,
-                )
-                OutlinedButton(onClick = speech::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
-            } else {
-                Button(
-                    onClick = { speech.speak(editor, onDismiss) },
-                    enabled = ui.text.isNotBlank() && model?.downloaded == true,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.phoneSpeech_speak)) }
             }
             Spacer(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
         }

@@ -32,7 +32,7 @@ began=$(date +%s)
 # The only one left to download in the list.
 tap Descargar; shot 5 voz-descargando
 for _ in $(seq 1 120); do says | grep -qE '^[0-9]+%$' || break; sleep 5; done; echo "voz: model in $(($(date +%s) - began)) s"
-tap "Qué se debe decir"; sleep 1; adb shell "input text 'Hola%sa%stodos,%shoy%svamos%sa%shablar%sde%slas%shormigas%sy%sde%ssus%scultivos.'"; keys_away; shot 1 voz-4; began=$(date +%s); tap "Hablar y colocar en el cabezal"; shot 3 voz-leyendo
+tap "Qué se debe decir"; sleep 1; adb shell "input text 'Hola%sa%stodos,%shoy%svamos%sa%shablar%sde%slas%shormigas%sy%sde%ssus%scultivos.'"; keys_away; shot 1 voz-4; began=$(date +%s); tap Poner; shot 3 voz-leyendo
 for _ in $(seq 1 60); do says | grep -qE 'Leyendo|Preparando' || break; sleep 2; done; echo "voz: read in $(($(date +%s) - began)) s"; shot 3 voz-5; says | tr '\n' ' '; echo
 adb logcat -d | grep -E "tts:|voice:|voices failed|not saved|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -20
 KEY="$key" BASE="$files" PYTHONPATH=/tmp python3 - <<'PY'
