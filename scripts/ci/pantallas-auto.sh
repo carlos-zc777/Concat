@@ -51,7 +51,11 @@ parts=$(adb shell "ls -d $files/Concat/auto/cache/voice/*" 2>/dev/null | tr -d '
 [ -n "$parts" ] && adb pull "$parts/voice.wav" /tmp/limpia.wav > /dev/null 2>&1
 quiet() { ffmpeg -hide_banner -ss 8.3 -t 1 -i "$1" -af astats=metadata=0 -f null - 2>&1 | grep -m1 'RMS level dB' | sed 's/.*dB: //'; }
 [ -s /tmp/limpia.wav ] && echo "auto: noise in the silence: before $(quiet /tmp/ancho.mp4) dB, after $(quiet /tmp/limpia.wav) dB"
-# By hand.
+# By hand. The bar has grown: more of it to run through.
+tool() {
+  for _ in 1 2 3 4 5 6 7 8; do [ -n "$(spot "$1")" ] && { tap "$1"; return; }; adb shell input swipe 950 2226 350 2226 400; sleep 1; done
+  for _ in 1 2 3 4 5 6 7 8; do adb shell input swipe 250 2226 950 2226 200; done; sleep 1; tap "$1"
+}
 adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/auto"; sleep 10
 shot 1 auto-mano-0; tool Limpieza; shot 2 auto-limpieza-1; says | tr '\n' ' '; echo; tap Limpiar
 for _ in $(seq 1 30); do sleep 3; [ -n "$(spot Limpiar)" ] && break; done; shot 1 auto-limpieza-2; echo "auto: after cleaning:"; says | head -40 | tr '\n' ' '; echo; tap Cerrar; sleep 2
@@ -61,6 +65,7 @@ at() { adb shell input swipe 800 1550 "$1" 1550 600; sleep 3; }
 at 300; shot 1 auto-forma-3
 tool "Sacar Short"; shot 2 auto-sacar-1; says | tail -14 | tr '\n' ' '; echo; tap "Empieza: .*"; sleep 1; tap Cerrar; sleep 1; at 200; at 200; tool "Sacar Short"; sleep 1; tap "Termina: .*"; sleep 1; shot 1 auto-sacar-2; tap "Crear Short"
 for _ in $(seq 1 40); do sleep 3; [ -n "$(spot 'Crear Short')" ] && break; done; shot 1 auto-sacar-3; tap Cerrar; sleep 2
+for _ in 1 2 3 4; do [ -n "$(spot Portada)" ] && break; adb shell input swipe 250 1550 900 1550 300; sleep 2; done
 tap Portada; shot 3 auto-portada-1; tap "Buscar los mejores momentos"
 for _ in $(seq 1 30); do sleep 3; [ -n "$(spot 'Toca uno para usarlo:')" ] && break; done; shot 2 auto-portada-2; says | tail -14 | tr '\n' ' '; echo
 tap "Portada en .*"; sleep 4; tap "Título de la portada"; sleep 1; adb shell input text 'Un%sano%sen%sel%sespacio'; sleep 1; keys_away; tap Poner; shot 7 auto-portada-3; tap "Guardar la portada en la galería"; shot 5 auto-portada-4; tap Cerrar; sleep 2

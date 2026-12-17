@@ -102,7 +102,7 @@ pub fn path(seen: &[Seen], half: f64) -> Vec<(f64, f64)> {
         let mut next: Vec<f64> = steady[from..to].iter().map(|look| look.1).collect();
         middle(&mut next).unwrap_or(first)
     };
-    let slack = (half * 0.36).max(0.02);
+    let slack = (half * 0.26).max(0.02);
     let mut at = ahead(0);
     let mut keys = vec![(0.0, at)];
     let mut busy = 0.0;
@@ -216,6 +216,9 @@ fn best(seen: &[Glance], count: usize) -> Vec<Moment> {
         })
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // Unlike the rest is no merit by itself: a black frame always is.
+    let least = scored.first().map_or(0.0, |one| one.0 * 0.6);
+    scored.retain(|one| one.0 >= least);
     let alike = |a: &Glance, b: &Glance| {
         a.thumb.iter().zip(&b.thumb).map(|(x, y)| (x - y).abs()).sum::<f64>() / 64.0
     };

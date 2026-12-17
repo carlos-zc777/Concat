@@ -169,6 +169,9 @@ pub(crate) fn auto(what: Auto, arguments: &Value, backend: &mut dyn Backend) -> 
         Auto::Short => {
             let nobody = lay(&path, &event, backend)?;
             ask(backend, json!({ "method": "project.close", "path": path, "save": true }))?;
+            // Opened once more, so the list of projects knows its new shape.
+            ask(backend, json!({ "method": "project.open", "path": path }))?;
+            ask(backend, json!({ "method": "project.close", "path": path }))?;
             Ok(json!({
                 "state": "done",
                 "project": path,

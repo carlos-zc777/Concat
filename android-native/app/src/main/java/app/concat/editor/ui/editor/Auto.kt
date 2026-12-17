@@ -276,6 +276,9 @@ class AutoViewModel(application: Application, private val path: String, private 
             } finally {
                 api.close(made, save = true)
             }
+            // Opened once more, so the list of projects knows its new shape.
+            api.open(made)
+            api.close(made, save = false)
             Log.i(TAG, "short: $from-$to in $made")
             _ui.update { it.copy(from = null, to = null) }
             editor.tell(t(R.string.phoneShort_done))
