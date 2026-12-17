@@ -91,6 +91,10 @@ pub enum Action {
     Scenes,
     /// One tap of the app's in one call, as [`crate::polish`].
     Polish(crate::polish::Polish),
+    /// The voices to read with, as [`crate::say`].
+    Voices,
+    /// Words read aloud, as [`crate::say`].
+    Say,
 }
 
 /// How a reply is shown to the agent.
@@ -570,6 +574,24 @@ pub fn catalogue() -> Vec<Tool> {
             action: Action::Polish(crate::polish::Polish::Colour),
         },
         Tool {
+            name: "voices_list",
+            title: "List the voices",
+            description: "The voices there are to read text aloud with: the ones the person saved in the app (their own, or somebody's who agreed), and whether the phone's is there. Call it before `speech_say`.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Voices,
+        },
+        Tool {
+            name: "speech_say",
+            title: "Say something",
+            description: "Reads `text` aloud on the device in a saved voice or the phone's, and puts the sound on the timeline at `start`, on a lane of its own unless `trackId` names one. For a narration, a line that was said wrong or one that is missing. Say it a few sentences at a time, and only what the person asked for: never put words in somebody's voice on your own account. It takes about as long as the sound: if it answers `state: running`, call it again with the `job` it gave.",
+            read_only: false,
+            destructive: false,
+            idempotent: false,
+            action: Action::Say,
+        },
+        Tool {
             name: "lane_cut",
             title: "Cut stretches out",
             description: "Takes stretches of time out of one lane and closes the gaps, all in one undoable step: silences from `pauses_find`, or filler words and repeated takes from `speech_hear`. Give every range at once, at the times they have now; the tool works out how they shift. On the main lane the other lanes follow while the timeline's linkage is on (`timeline_linkage`). Times read before it no longer hold: read or hear again before another cut, and place captions after it.",
@@ -757,6 +779,8 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         Action::Review => Some(crate::review::review_schema()),
         Action::Scenes => Some(crate::review::scenes_schema()),
         Action::Polish(what) => Some(crate::polish::schema(what)),
+        Action::Voices => Some(crate::say::voices_schema()),
+        Action::Say => Some(crate::say::say_schema()),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -872,6 +896,8 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         Action::Review => crate::review::review(&arguments, backend).map(Outcome::json),
         Action::Scenes => crate::review::scenes(&arguments, backend).map(Outcome::json),
         Action::Polish(what) => crate::polish::polish(what, &arguments, backend).map(Outcome::json),
+        Action::Voices => crate::say::voices(backend).map(Outcome::json),
+        Action::Say => crate::say::say(&arguments, backend).map(Outcome::json),
         Action::LaneCut => {
             let request = crate::pauses::cut(&arguments, backend)?;
             let result = backend.call(request)?;
@@ -1255,6 +1281,8 @@ mod tests {
             ("project_review", json!({ "path": "/tmp/Cut" })),
             ("scenes_find", json!({ "path": "/tmp/Cut", "clipId": "c1", "from": 12.5 })),
             ("pauses_find", json!({ "path": "/tmp/Cut", "longerThan": 0.5 })),
+            ("voices_list", json!({})),
+            ("speech_say", json!({ "path": "/tmp/Cut", "text": "Hola a todos.", "voice": "phone", "start": 2.0 })),
             ("background_remove", json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "subject": "person" })),
             ("volume_match", json!({ "path": "/tmp/Cut", "voices": ["c1"], "music": ["c2"] })),
             ("color_auto", json!({ "path": "/tmp/Cut", "clipIds": ["c1"] })),
@@ -1323,13 +1351,15 @@ mod tests {
                 }
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
                 Action::Mask => mask(sample.clone()),
+                Action::Voices => request("voices.list", sample.clone()),
                 // Composed of several; the first reads the project.
                 Action::Hear
                 | Action::Pauses
                 | Action::LaneCut
                 | Action::Review
                 | Action::Scenes
-                | Action::Polish(_) => {
+                | Action::Polish(_)
+                | Action::Say => {
                     request("project.get", json!({ "path": sample["path"] }))
                 }
             };

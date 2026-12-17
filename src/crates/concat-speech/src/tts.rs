@@ -558,7 +558,11 @@ impl Speech {
                     family: family_of(model.id),
                     label: model.label.to_owned(),
                     blurb: model.blurb.to_owned(),
-                    size_bytes: model.approx_bytes,
+                    size_bytes: match family_of(model.id) {
+                        #[cfg(feature = "pocket")]
+                        Family::Pocket => crate::pocket::language_bytes(crate::pocket::first()),
+                        _ => model.approx_bytes,
+                    },
                     downloaded: model_downloaded(dirs, model.id),
                 })
                 .collect(),
@@ -626,7 +630,7 @@ impl Speech {
             #[cfg(feature = "pocket")]
             Family::Pocket => crate::pocket::download(
                 &destination,
-                crate::pocket::FIRST,
+                crate::pocket::first(),
                 cancel,
                 &mut progress,
             ),
@@ -977,7 +981,13 @@ impl Speech {
             recordings_dir(dirs)?
         };
         progress(JobStage::Reading);
-        let samples = reference_samples(&recordings, request)?;
+        let mut samples = reference_samples(&recordings, request)?;
+        // A voice recorded far from the microphone is heard as well as one
+        // close to it.
+        let peak = samples.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+        if (0.01..0.9).contains(&peak) {
+            samples.iter_mut().for_each(|sample| *sample *= 0.9 / peak);
+        }
         let voice = pocket.hear(&samples).map_err(Halt::from)?;
         progress(JobStage::Working {
             done: 0.0,
@@ -995,6 +1005,7 @@ impl Speech {
             return Err("the engine produced no audio for this text".into());
         }
         let rate = crate::pocket::SAMPLE_RATE;
+        let spoken = without_lulls(&spoken, rate);
         std::fs::write(file, wav_bytes(&spoken, rate))
             .map_err(|error| format!("could not write {}: {error}", file.display()))?;
         Ok(spoken.len() as f64 / f64::from(rate))
@@ -1255,6 +1266,48 @@ pub(crate) fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
     out
 }
 
+/// `samples` with its long silences cut short: the model stops for a second
+/// or more where a person would for half of one, and before and after.
+#[cfg_attr(not(feature = "pocket"), allow(dead_code))]
+fn without_lulls(samples: &[f32], rate: u32) -> Vec<f32> {
+    /// Kept of a silence, in frames of 10 ms: in the middle, and at the ends.
+    const INSIDE: usize = 45;
+    const EDGE: usize = 8;
+    let frame = (rate as usize / 100).max(1);
+    let frames: Vec<&[f32]> = samples.chunks(frame).collect();
+    let level = |frame: &[f32]| (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
+    let levels: Vec<f32> = frames.iter().map(|frame| level(frame)).collect();
+    let loudest = levels.iter().copied().fold(0.0f32, f32::max);
+    let floor = (loudest * 0.03).max(0.002);
+    let mut out = Vec::with_capacity(samples.len());
+    let mut at = 0;
+    while at < frames.len() {
+        let run = levels[at..].iter().take_while(|level| **level < floor).count();
+        if run == 0 {
+            out.extend_from_slice(frames[at]);
+            at += 1;
+            continue;
+        }
+        let end = at + run;
+        // Its first and last parts, so no word loses its breath; what goes is
+        // from the middle, where there is least to hear.
+        let (head, tail) = if at == 0 {
+            (0, EDGE)
+        } else if end == frames.len() {
+            (EDGE, 0)
+        } else {
+            (INSIDE / 2, INSIDE - INSIDE / 2)
+        };
+        for (index, frame) in frames[at..end].iter().enumerate() {
+            if index < head || index >= run.saturating_sub(tail) {
+                out.extend_from_slice(frame);
+            }
+        }
+        at = end;
+    }
+    out
+}
+
 /// The recording a request reads the voice from, as mono samples at
 /// [`REFERENCE_RATE`]: one of the stock recordings in `dir` for a named
 /// voice, or the request's reference for a chosen one, cut to
@@ -1325,6 +1378,20 @@ fn reference_samples(dir: &Path, request: &SpeakRequest) -> Result<Vec<f32>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_silences_are_cut_short_and_words_are_not() {
+        let rate = 24_000;
+        let part = |level: f32, seconds: f32| {
+            (0..(seconds * rate as f32) as usize).map(move |i| if i % 2 == 0 { level } else { -level })
+        };
+        let spoken: Vec<f32> = part(0.0, 1.0).chain(part(0.5, 1.0)).chain(part(0.0, 2.0)).chain(part(0.5, 1.0)).chain(part(0.0, 0.5)).collect();
+        let cut = without_lulls(&spoken, rate);
+        let seconds = cut.len() as f32 / rate as f32;
+        assert!((seconds - 2.61).abs() < 0.03, "{seconds}");
+        let loud = |samples: &[f32]| samples.iter().filter(|s| s.abs() > 0.1).count();
+        assert_eq!(loud(&cut), loud(&spoken));
+    }
 
     /// Text longer than the phone reads at once is cut at sentences where
     /// one fits and at spaces where none does, never mid-word, and nothing

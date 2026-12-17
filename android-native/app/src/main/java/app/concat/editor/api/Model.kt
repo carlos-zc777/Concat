@@ -320,7 +320,11 @@ data class ModelInfo(
     }
 }
 
-data class VoiceItem(val id: Int, val name: String, val family: String)
+/** A voice a person made of their own. */
+data class OwnVoice(val id: String, val name: String)
+
+/** [language] is the one it reads in, where it has one. */
+data class VoiceItem(val id: Int, val name: String, val family: String, val language: String? = null)
 
 /** `models.list`: what hears (captions), what reads aloud, and the voices. */
 data class ModelsInfo(val transcribers: List<ModelInfo>, val speech: List<ModelInfo>, val voices: List<VoiceItem>) {
@@ -331,7 +335,7 @@ data class ModelsInfo(val transcribers: List<ModelInfo>, val speech: List<ModelI
             transcribers = (json.optJSONArray("transcribers") ?: JSONArray()).objects().map(ModelInfo::from),
             speech = (json.optJSONArray("speech") ?: JSONArray()).objects().map(ModelInfo::from),
             voices = (json.optJSONArray("voices") ?: JSONArray()).objects().map {
-                VoiceItem(it.optInt("id"), it.optString("name"), it.optString("family"))
+                VoiceItem(it.optInt("id"), it.optString("name"), it.optString("family"), it.optString("language").ifEmpty { null }.takeIf { it != "null" })
             },
         )
     }

@@ -7,6 +7,7 @@ import android.Manifest
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import android.app.Application
+import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
@@ -94,17 +95,7 @@ class VoiceoverViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val target = File(app.mediaDir, "voiceover-${System.currentTimeMillis()}.m4a")
             val made = try {
-                newRecorder().apply {
-                    setAudioSource(MediaRecorder.AudioSource.MIC)
-                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                    setAudioSamplingRate(44_100)
-                    setAudioEncodingBitRate(128_000)
-                    setAudioChannels(1)
-                    setOutputFile(target.absolutePath)
-                    prepare()
-                    start()
-                }
+                recording(getApplication<Application>(), target)
             } catch (error: Exception) {
                 Log.e(TAG, "the recorder would not start", error)
                 _ui.update { VoiceoverUi(error = getApplication<Application>().getString(R.string.phoneVoiceover_micFailed)) }
@@ -124,9 +115,6 @@ class VoiceoverViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
     }
-
-    private fun newRecorder(): MediaRecorder =
-        if (Build.VERSION.SDK_INT >= 31) MediaRecorder(getApplication<Application>()) else @Suppress("DEPRECATION") MediaRecorder()
 
     /** Stops and keeps the take: onto the timeline. */
     fun stop(editor: EditorViewModel) {
@@ -167,6 +155,59 @@ class VoiceoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     private companion object {
         const val TAG = "concat-voiceover"
+    }
+}
+
+/** The microphone into [target], an .m4a, from now on. */
+private fun recording(context: Context, target: File): MediaRecorder =
+    (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()).apply {
+        try {
+            setAudioSource(MediaRecorder.AudioSource.MIC)
+            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            setAudioSamplingRate(44_100)
+            setAudioEncodingBitRate(128_000)
+            setAudioChannels(1)
+            setOutputFile(target.absolutePath)
+            prepare()
+            start()
+        } catch (error: Exception) {
+            release()
+            throw error
+        }
+    }
+
+/** One recording at a time, with nothing around it. */
+class SoundRecorder(private val context: Context) {
+    private var recorder: MediaRecorder? = null
+    private var file: File? = null
+
+    fun start(target: File): Boolean = try {
+        recorder = recording(context, target)
+        file = target
+        true
+    } catch (error: Exception) {
+        Log.e("concat-voiceover", "the recorder would not start", error)
+        target.delete()
+        false
+    }
+
+    /** What was recorded, or null when it was nothing. */
+    fun stop(): File? {
+        val made = recorder ?: return null
+        val take = file
+        recorder = null
+        file = null
+        return try {
+            made.stop()
+            take
+        } catch (error: RuntimeException) {
+            Log.w("concat-voiceover", "stop with nothing recorded", error)
+            take?.delete()
+            null
+        } finally {
+            made.release()
+        }
     }
 }
 

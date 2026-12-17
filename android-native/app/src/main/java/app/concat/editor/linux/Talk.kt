@@ -24,7 +24,7 @@ sealed interface Heard {
 }
 
 /** What a tool does, as far as the person who waits cares. */
-enum class StepKind { Read, Measure, Hear, Pauses, Scenes, Look, Cutout, Levels, Colour, Cut, Captions, Title, Add, Edit, Undo, Save, Export, Animate, Shell, File, Web, Other }
+enum class StepKind { Read, Measure, Hear, Pauses, Scenes, Look, Cutout, Levels, Colour, Voice, Cut, Captions, Title, Add, Edit, Undo, Save, Export, Animate, Shell, File, Web, Other }
 
 /**
  * How Corte's chat speaks with an agent: a command that answers one request
@@ -158,7 +158,7 @@ object Readers {
         "media_probe" to StepKind.Read, "concat_version" to StepKind.Read, "project_review" to StepKind.Measure, "speech_hear" to StepKind.Hear,
         "pauses_find" to StepKind.Pauses, "scenes_find" to StepKind.Scenes, "preview_frame" to StepKind.Look,
         "background_remove" to StepKind.Cutout, "volume_match" to StepKind.Levels, "color_auto" to StepKind.Colour,
-        "lane_cut" to StepKind.Cut, "clips_split" to StepKind.Cut, "clip_trim" to StepKind.Cut, "clips_remove" to StepKind.Cut,
+        "speech_say" to StepKind.Voice, "voices_list" to StepKind.Read, "lane_cut" to StepKind.Cut, "clips_split" to StepKind.Cut, "clip_trim" to StepKind.Cut, "clips_remove" to StepKind.Cut,
         "captions_add" to StepKind.Captions, "title_add" to StepKind.Title, "title_style_words" to StepKind.Title, "title_clear_word_styles" to StepKind.Title,
         "media_import" to StepKind.Add, "clip_add" to StepKind.Add, "clips_add_sequence" to StepKind.Add, "track_add" to StepKind.Add,
         "edit_undo" to StepKind.Undo, "project_save" to StepKind.Save,

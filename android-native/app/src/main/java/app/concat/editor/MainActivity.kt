@@ -5,6 +5,8 @@ package app.concat.editor
 
 import android.content.Context
 import android.os.Bundle
+import java.util.Locale
+import android.system.Os
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -39,6 +41,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // What the engine downloads a voice's language by; again when another is picked.
+        runCatching { Os.setenv("CORTE_LANGUAGE", Locale.getDefault().language, true) }
         // For a run driven over adb: --es open <project folder> [--es tool captions|speech]
         val opening = intent.getStringExtra("open")
         val openingTool = intent.getStringExtra("tool")

@@ -62,7 +62,7 @@ pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     ClipLevel, ClipLook, Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, FillerInfo, JobState, JobStatus, ModelInfo,
-    ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SaidWordInfo,
+    ModelsInfo, OwnVoice, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SaidWordInfo,
     SettingsView, ShapeCard, SoundAt, SpeechSpan, Started, VersionInfo, VoiceItem, Written,
 };
 
@@ -611,10 +611,36 @@ impl Api {
                 text,
                 model,
                 voice,
+                saved,
+                language,
                 speed,
-            } => Ok(Reply::Started(
-                self.speak(&path, text, model, voice, speed)?,
-            )),
+            } => {
+                let own = match saved {
+                    Some(id) => Some(self.own_voice(&id, &model, language.as_deref())?),
+                    None => None,
+                };
+                let (voice, reference) = match own {
+                    Some((voice, reference)) => (voice, Some(reference)),
+                    None => (voice, None),
+                };
+                Ok(Reply::Started(
+                    self.speak(&path, text, model, voice, reference, speed)?,
+                ))
+            }
+            Request::VoicesList => Ok(Reply::Voices(self.own_voices())),
+            Request::VoicesAdd { name, file, start } => {
+                self.add_voice(&name, &file, start)?;
+                Ok(Reply::Voices(self.own_voices()))
+            }
+            Request::VoicesRemove { id } => {
+                let dir = concat_host::voices::dir_in(&self.dirs);
+                let voice = concat_host::voices::list(&dir)
+                    .into_iter()
+                    .find(|voice| voice.id == id)
+                    .ok_or_else(|| ApiError::invalid(format!("no saved voice {id}")))?;
+                concat_host::voices::remove(&voice).map_err(ApiError::failed)?;
+                Ok(Reply::Done(Done {}))
+            }
             Request::SpeechCancel { job } => {
                 self.cancel_reading(&job)?;
                 Ok(Reply::Done(Done {}))
@@ -2037,6 +2063,7 @@ impl Api {
         text: String,
         model: String,
         voice: i32,
+        reference: Option<concat_speech::tts::Reference>,
         speed: Option<f32>,
     ) -> Result<Started, ApiError> {
         if text.trim().is_empty() {
@@ -2046,7 +2073,7 @@ impl Api {
         let request = concat_speech::tts::SpeakRequest {
             model_id: model,
             voice,
-            reference: None,
+            reference,
             text,
             speed: speed.unwrap_or(1.0),
             project: project.clone(),
@@ -2065,9 +2092,12 @@ impl Api {
                 let (job, path, events) = (job.clone(), project.clone(), Arc::clone(&events));
                 move |stage: concat_speech::JobStage| {
                     let (stage, fraction) = match stage {
-                        concat_speech::JobStage::Reading
-                        | concat_speech::JobStage::Loading
-                        | concat_speech::JobStage::Fetching { .. } => ("loading", 0.0),
+                        concat_speech::JobStage::Reading | concat_speech::JobStage::Loading => {
+                            ("loading", 0.0)
+                        }
+                        concat_speech::JobStage::Fetching { received, total } => {
+                            ("fetching", received as f32 / total.max(1) as f32)
+                        }
                         concat_speech::JobStage::Working { done, .. } => ("reading", done),
                     };
                     events(Event::SpeechProgress {
@@ -2092,6 +2122,72 @@ impl Api {
                 },
             }
         })
+    }
+
+    /// [`Request::VoicesList`].
+    fn own_voices(&self) -> Vec<OwnVoice> {
+        concat_host::voices::list(&concat_host::voices::dir_in(&self.dirs))
+            .into_iter()
+            .map(|voice| OwnVoice {
+                sample: voice.sample().to_string_lossy().into_owned(),
+                id: voice.id,
+                name: voice.name,
+            })
+            .collect()
+    }
+
+    /// [`Request::VoicesAdd`]. Refused where nobody is heard: a voice taken
+    /// from a silence reads in nobody's.
+    fn add_voice(&mut self, name: &str, file: &str, start: Option<f64>) -> Result<(), ApiError> {
+        use concat_host::{measure, voices};
+        let source = Path::new(file);
+        let start = match start {
+            Some(start) => start,
+            None => voices::listen(source).map_err(ApiError::failed)?.start,
+        };
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let heard = measure::loudness(file, None, start, voices::SAMPLE_SECONDS, &never)
+            .map_err(|halt| halt_error(halt, "cancelled"))?;
+        if heard.is_none_or(|heard| heard.lufs < -48.0) {
+            return Err(ApiError::invalid("the recording is too quiet to take a voice from"));
+        }
+        voices::save(&voices::dir_in(&self.dirs), name, source, start, None, None)
+            .map(|_| ())
+            .map_err(ApiError::failed)
+    }
+
+    /// What reads in the saved voice `id` with `model`: the voice number for
+    /// the language, and the recording.
+    fn own_voice(
+        &self,
+        id: &str,
+        model: &str,
+        language: Option<&str>,
+    ) -> Result<(i32, concat_speech::tts::Reference), ApiError> {
+        use concat_speech::tts;
+        let voice = concat_host::voices::list(&concat_host::voices::dir_in(&self.dirs))
+            .into_iter()
+            .find(|voice| voice.id == id)
+            .ok_or_else(|| ApiError::invalid(format!("no saved voice {id}")))?;
+        let said = language.map_or_else(
+            || std::env::var("CORTE_LANGUAGE").unwrap_or_default(),
+            str::to_owned,
+        );
+        let code = said.split(['-', '_']).next().unwrap_or_default();
+        let number = match tts::family_of(model) {
+            tts::Family::Pocket => tts::pocket_clone(code)
+                .or_else(|| tts::pocket_clone(tts::POCKET_FIRST))
+                .ok_or_else(|| ApiError::invalid("no saved voice can be read in"))?,
+            tts::Family::Chatterbox => tts::CHATTERBOX_CLONE,
+            _ => return Err(ApiError::invalid(format!("{model} does not read in saved voices"))),
+        };
+        Ok((
+            number,
+            tts::Reference {
+                path: voice.sample().to_string_lossy().into_owned(),
+                start: 0.0,
+            },
+        ))
     }
 
     /// [`Request::SpeechCancel`].

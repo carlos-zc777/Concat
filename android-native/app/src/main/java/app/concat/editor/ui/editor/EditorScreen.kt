@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words, Panel.Repeats, Panel.Duck, Panel.Cutout)
@@ -156,6 +156,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "$path#$session#duck",
         factory = viewModelFactory { initializer { DuckViewModel(application, path) } },
     )
+    val voices: MyVoicesViewModel = viewModel(
+        key = "voices",
+        factory = viewModelFactory { initializer { MyVoicesViewModel(application) } },
+    )
+    val ownVoices by voices.ui.collectAsStateWithLifecycle()
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
@@ -421,7 +426,19 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     }, onClose = close)
                                 }
                                 Panel.Levels -> if (view != null) LevelsPanel(view, model, ui.measuring, close)
-                                Panel.Speech -> SpeechSheet(speech, model, onDismiss = close)
+                                Panel.Speech -> {
+                                    LaunchedEffect(Unit) { voices.refresh() }
+                                    SpeechSheet(speech, model, ownVoices.voices, onVoices = { panel = Panel.Voices }, onDismiss = close)
+                                }
+                                Panel.Voices -> {
+                                    // The clip to take a voice from: the selected one, or the one that speaks under the playhead.
+                                    val spoken = selected?.takeIf { it.kind.hasSound }
+                                        ?: view?.clips?.firstOrNull { it.kind.hasSound && !it.muted && it.trackId == spokenTrackId && ui.position >= it.start && ui.position < it.end }
+                                    MyVoicesPanel(voices, model, spoken, spoken?.let { view?.mediaOf(it)?.path }, onUse = {
+                                        speech.chooseOwn(it)
+                                        panel = Panel.Speech
+                                    }, onClose = close)
+                                }
                                 Panel.Voiceover -> VoiceoverSheet(voiceover, model, onDismiss = close)
                                 null -> Unit
                             }
@@ -743,6 +760,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
                 Tool(ConcatIcons.Meter, stringResource(R.string.phoneLevels_title), active = panel == Panel.Levels, onClick = open(Panel.Levels)),
                 Tool(ConcatIcons.Mic, stringResource(R.string.voiceover_title), active = panel == Panel.Voiceover, onClick = open(Panel.Voiceover)),
                 Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),
+                Tool(ConcatIcons.Mic, stringResource(R.string.phoneVoices_title), active = panel == Panel.Voices, onClick = open(Panel.Voices)),
                 Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
             )
             Menu.Text -> listOf(
@@ -750,6 +768,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
                 Tool(ConcatIcons.Plus, stringResource(R.string.phonePanels_addText), active = panel == Panel.TextNew, onClick = open(Panel.TextNew)),
                 Tool(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
                 Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),
+                Tool(ConcatIcons.Mic, stringResource(R.string.phoneVoices_title), active = panel == Panel.Voices, onClick = open(Panel.Voices)),
             )
         }
     }

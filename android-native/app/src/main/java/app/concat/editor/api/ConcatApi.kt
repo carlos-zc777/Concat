@@ -258,11 +258,23 @@ class ConcatApi(val engine: EngineBridge) {
 
     // -- reading aloud --
 
-    /** Starts reading [text] into a file in the project; the job's name. */
-    suspend fun speechSpeak(path: String, text: String, model: String, voice: Int, speed: Double): String =
+    /** The voices a person made, newest first. */
+    suspend fun ownVoices(): List<OwnVoice> = ownVoices(request(method("voices.list")))
+
+    /** A voice of the one who speaks in [file] at [start] seconds, or where the most is said; all of them, the new one first. */
+    suspend fun ownVoiceAdd(name: String, file: String, start: Double?): List<OwnVoice> =
+        ownVoices(request(method("voices.add").put("name", name).put("file", file).put("start", start ?: JSONObject.NULL)))
+
+    suspend fun ownVoiceRemove(id: String) = request(method("voices.remove").put("id", id))
+
+    private fun ownVoices(reply: Any?): List<OwnVoice> =
+        (reply as? JSONArray)?.objects()?.map { OwnVoice(it.getString("id"), it.getString("name")) }.orEmpty()
+
+    /** Starts reading [text] into a file in the project, in [voice] or in the [saved] one, which reads in [language]; the job's name. */
+    suspend fun speechSpeak(path: String, text: String, model: String, voice: Int, speed: Double, saved: String? = null, language: String? = null): String =
         (request(
             method("speech.speak").put("path", path).put("text", text).put("model", model)
-                .put("voice", voice).put("speed", speed),
+                .put("voice", voice).put("speed", speed).put("saved", saved ?: JSONObject.NULL).put("language", language ?: JSONObject.NULL),
         ) as JSONObject).getString("job")
 
     suspend fun speechCancel(job: String) = request(method("speech.cancel").put("job", job))

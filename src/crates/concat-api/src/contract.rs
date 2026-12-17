@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::message::{
     API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
-    ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
+    ErrorCode, Event, JobStatus, ModelsInfo, OwnVoice, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
     SoundAt, Started, VersionInfo, Written,
 };
 
@@ -81,7 +81,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.replace"
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
-        | "models.delete" | "speech.cancel" | "reverse.cancel" | "cutout.cancel" => of::<Done>(generator),
+        | "models.delete" | "speech.cancel" | "reverse.cancel" | "cutout.cancel" | "voices.remove" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
@@ -109,6 +109,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "clips.bounds" => of::<Vec<ClipBounds>>(generator),
         "media.filmstrip" => of::<Picture>(generator),
         "media.peaks" => of::<PeaksInfo>(generator),
+        "voices.list" | "voices.add" => of::<Vec<OwnVoice>>(generator),
         "sound.around" => of::<SoundAt>(generator),
         "export.status" => of::<JobStatus>(generator),
         "preview.frame" => json!({

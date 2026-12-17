@@ -23,7 +23,8 @@ mod pauses;
 mod polish;
 pub mod protocol;
 mod review;
-pub mod schema;
+pub mod say;
+mod schema;
 pub mod summary;
 pub mod tools;
 

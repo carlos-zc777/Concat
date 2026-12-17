@@ -74,6 +74,17 @@ pub const LANGUAGES: &[Language] = &[
 /// for.
 pub const FIRST: &str = "en";
 
+/// The language to come down with the model: the app's own, where the app
+/// says it in `CORTE_LANGUAGE` and the model reads it, else [`FIRST`].
+pub fn first() -> &'static str {
+    let said = std::env::var("CORTE_LANGUAGE").unwrap_or_default();
+    LANGUAGES
+        .iter()
+        .map(|language| language.code)
+        .find(|code| said.split(['-', '_']).next() == Some(code))
+        .unwrap_or(FIRST)
+}
+
 /// One file of a language's bundle.
 struct File {
     /// What it is called on Concat's mirror.
@@ -413,7 +424,7 @@ pub fn has_language(dir: &Path, code: &str) -> bool {
 
 /// Whether the model is downloaded: its first language is.
 pub fn installed(dir: &Path) -> bool {
-    has_language(dir, FIRST)
+    LANGUAGES.iter().any(|language| has_language(dir, language.code))
 }
 
 /// Fetches whatever of `code`'s bundle is not in `dir` yet, the mirror

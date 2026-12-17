@@ -4,6 +4,10 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import java.util.Locale
+import app.concat.editor.ui.components.ChoiceChip
+import app.concat.editor.api.OwnVoice
+import androidx.compose.foundation.horizontalScroll
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +59,10 @@ data class SpeechUi(
     val text: String = "",
     val model: String? = null,
     val voice: Int? = null,
+    /** A voice of the person's own, in place of [voice]. */
+    val own: OwnVoice? = null,
+    /** What the text is in, for a model of several languages; the app's when null. */
+    val language: String? = null,
     val speed: Float = 1f,
     val running: Boolean = false,
     val stage: String = "",
@@ -97,8 +105,10 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
     }
 
     fun setText(text: String) = _ui.update { it.copy(text = text) }
-    fun chooseModel(id: String) = _ui.update { it.copy(model = id) }
-    fun chooseVoice(id: Int) = _ui.update { it.copy(voice = id) }
+    fun chooseModel(id: String) = _ui.update { it.copy(model = id, own = it.own.takeIf { _ -> id == OWN_VOICE_MODEL }) }
+    fun chooseVoice(id: Int) = _ui.update { it.copy(voice = id, own = null) }
+    fun chooseOwn(voice: OwnVoice?) = _ui.update { if (voice == null) it.copy(own = null) else it.copy(own = voice, model = OWN_VOICE_MODEL) }
+    fun chooseLanguage(code: String) = _ui.update { it.copy(language = code) }
     fun setSpeed(speed: Float) = _ui.update { it.copy(speed = speed) }
 
     fun speak(editor: EditorViewModel, done: () -> Unit) {
@@ -113,7 +123,10 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         tracker.expect()
         viewModelScope.launch {
             try {
-                tracker.start(api.speechSpeak(path, now.text.trim(), model, voice, now.speed.toDouble()))
+                tracker.start(api.speechSpeak(
+                    path, now.text.trim(), model, voice, now.speed.toDouble(),
+                    saved = now.own?.id?.takeIf { model == OWN_VOICE_MODEL }, language = now.language,
+                ))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -144,21 +157,30 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () -> Unit) {
+fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, own: List<OwnVoice>, onVoices: () -> Unit, onDismiss: () -> Unit) {
     val ui by speech.ui.collectAsStateWithLifecycle()
     val store = editor.models
     val models by store.state.collectAsStateWithLifecycle()
     val model = models.info.speech.firstOrNull { it.id == ui.model }
-    val voices = models.info.voices.filter { model == null || it.family == model.family }
+    val several = ui.model == OWN_VOICE_MODEL
+    val languages = models.info.voices.filter { it.family == model?.family }.mapNotNull { it.language }.distinct()
+    val language = ui.language ?: Locale.getDefault().language.takeIf { it in languages } ?: languages.firstOrNull()
+    // The one read in a recording is the person's own, shown by its name.
+    val voices = models.info.voices.filter { (model == null || it.family == model.family) && (!several || it.language == language && it.name != "pocket_clone") }
 
     LaunchedEffect(Unit) { store.refresh() }
     LaunchedEffect(models.info.speech) {
-        if (ui.model == null || models.info.speech.none { it.id == ui.model && it.downloaded }) {
+        if (ui.own == null && (ui.model == null || models.info.speech.none { it.id == ui.model && it.downloaded })) {
             models.info.speech.firstOrNull { it.downloaded }?.let { speech.chooseModel(it.id) }
         }
     }
     LaunchedEffect(ui.model, voices) {
-        if (voices.none { it.id == ui.voice }) voices.firstOrNull()?.let { speech.chooseVoice(it.id) }
+        if (ui.own == null && voices.none { it.id == ui.voice }) voices.firstOrNull()?.let { speech.chooseVoice(it.id) }
+    }
+    // Deleted meanwhile.
+    LaunchedEffect(own) { if (ui.own != null && own.isNotEmpty() && ui.own !in own) speech.chooseOwn(null) }
+    LaunchedEffect(several, language) {
+        if (several && language != null) speech.chooseLanguage(language)
     }
     val close = {
         speech.detach()
@@ -181,20 +203,43 @@ fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () 
                 maxLines = 8,
                 enabled = !ui.running,
             )
+            SectionLabel(stringResource(R.string.phoneVoices_title))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (voice in own) ChoiceChip(voice.name, selected = ui.own == voice && several, onClick = { speech.chooseOwn(voice) })
+                ChoiceChip("+ " + stringResource(R.string.phoneVoices_make), selected = false, onClick = onVoices)
+            }
             SectionLabel(stringResource(R.string.common_model))
             ModelPicker(models.info.speech, ui.model, models.downloads, { speech.chooseModel(it.id) }, store::download)
+            if (several && languages.size > 1) {
+                SectionLabel(stringResource(R.string.phoneVoices_language))
+                ChoiceChips(languages, language.orEmpty(), { code -> Locale.forLanguageTag(code).let { it.getDisplayLanguage(it) }.replaceFirstChar { first -> first.uppercase() } }, speech::chooseLanguage)
+                if (language != null && language != Locale.getDefault().language) SectionLabel(stringResource(R.string.phoneVoices_languageNote))
+            }
             if (voices.isNotEmpty()) {
                 SectionLabel(stringResource(R.string.speech_voice))
-                ChoiceChips(voices.map { it.id }, ui.voice ?: -1, { id -> voiceName(voices.first { it.id == id }.name) }, speech::chooseVoice)
+                ChoiceChips(voices.map { it.id }, if (ui.own != null && several) -1 else ui.voice ?: -1, { id -> voiceName(voices.first { it.id == id }.name) }, speech::chooseVoice)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(stringResource(R.string.common_speed))
-                Spacer(Modifier.weight(1f))
-                Text("%.2fx".format(ui.speed), color = Palette.accent, fontSize = 12.sp)
+            // Only the phone's reads faster or slower; another's clip can be sped up.
+            if (!several) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel(stringResource(R.string.common_speed))
+                    Spacer(Modifier.weight(1f))
+                    Text("%.2fx".format(ui.speed), color = Palette.accent, fontSize = 12.sp)
+                }
+                Slider(value = ui.speed, onValueChange = speech::setSpeed, valueRange = 0.5f..2f, steps = 5)
             }
-            Slider(value = ui.speed, onValueChange = speech::setSpeed, valueRange = 0.5f..2f, steps = 5)
             if (ui.running) {
-                JobProgress(ui.stage, ui.fraction)
+                JobProgress(
+                    when (ui.stage) {
+                        "fetching" -> stringResource(R.string.phoneVoices_fetching)
+                        "reading" -> stringResource(R.string.phoneVoices_reading)
+                        else -> stringResource(R.string.phoneVoices_loading)
+                    },
+                    ui.fraction,
+                )
                 OutlinedButton(onClick = speech::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
             } else {
                 Button(

@@ -1122,5 +1122,5 @@ private val AGENT_READS = setOf(
     "version", "project.list", "project.get", "project.document", "project.cover", "media.probe", "media.peaks",
     "media.filmstrip", "preview.frame", "export.status", "models.list", "captions.list", "captions.styles",
     "shapes.list", "clips.bounds", "catalogue.list", "template.list", "project.save",
-    "fillers.find", "pauses.find", "sound.around", "cutout.find", "cutout.cancel", "clips.measure",
+    "fillers.find", "pauses.find", "sound.around", "cutout.find", "cutout.cancel", "clips.measure", "voices.list", "speech.speak",
 )

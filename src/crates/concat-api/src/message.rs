@@ -429,11 +429,42 @@ pub enum Request {
         text: String,
         /// The speech model's id.
         model: String,
-        /// The voice's id, one the model's family reads with.
+        /// The voice's id, one the model's family reads with; not read
+        /// when `saved` names one.
+        #[serde(default)]
         voice: i32,
+        /// A voice the person saved, by its id, in place of `voice`.
+        #[serde(default)]
+        saved: Option<String>,
+        /// The language a saved voice reads in ("es"); the app's when absent.
+        #[serde(default)]
+        language: Option<String>,
         /// Speaking rate, 1.0 the voice's own; 1.0 when absent.
         #[serde(default)]
         speed: Option<f32>,
+    },
+    /// The voices the person saved, newest first.
+    #[serde(rename = "voices.list")]
+    VoicesList,
+    /// Saves a voice from a recording of somebody speaking: the stretch of
+    /// it most given to speech is kept on this device, for `speech.speak`
+    /// to read with. The person whose voice it is has to agree; asking is
+    /// the caller's to do.
+    #[serde(rename = "voices.add")]
+    VoicesAdd {
+        /// What to call it.
+        name: String,
+        /// The recording, or a video with it.
+        file: String,
+        /// Seconds in to take it from; found by ear when absent.
+        #[serde(default)]
+        start: Option<f64>,
+    },
+    /// Deletes a saved voice and its recording.
+    #[serde(rename = "voices.remove")]
+    VoicesRemove {
+        /// Its id.
+        id: String,
     },
     /// Stops the running reading. Its job then ends with
     /// [`Event::SpeechFailed`] carrying [`ErrorCode::Cancelled`].
@@ -886,6 +917,8 @@ pub enum Reply {
     CaptionsEdited(Box<CaptionsEdited>),
     /// [`Request::SoundAround`].
     Sound(SoundAt),
+    /// [`Request::VoicesList`] and [`Request::VoicesAdd`].
+    Voices(Vec<OwnVoice>),
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before
@@ -1117,6 +1150,19 @@ pub struct SoundAt {
     pub end: f64,
     /// The sound dips on both sides, so the cut takes nothing else.
     pub clean: bool,
+}
+
+/// A voice the person saved.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnVoice {
+    /// Its id, for `speech.speak`'s `saved`.
+    pub id: String,
+    /// What the person calls it.
+    pub name: String,
+    /// The recording it is read from.
+    pub sample: String,
 }
 
 /// How loud a clip is, as [`Request::ClipsMeasure`] found it.

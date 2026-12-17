@@ -298,6 +298,7 @@ except Exception as error:
 PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
 . scripts/ci/pantallas-fondo.sh
+. scripts/ci/pantallas-voz.sh
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }

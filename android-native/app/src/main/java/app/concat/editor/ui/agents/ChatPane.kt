@@ -340,6 +340,7 @@ private fun stepName(name: String): String = stringResource(
         StepKind.Cutout -> R.string.phoneSteps_cutout
         StepKind.Levels -> R.string.phoneSteps_levels
         StepKind.Colour -> R.string.phoneSteps_colour
+        StepKind.Voice -> R.string.phoneSteps_voice
         StepKind.Add -> R.string.phoneSteps_add
         StepKind.Edit -> R.string.phoneSteps_edit
         StepKind.Undo -> R.string.phoneSteps_undo

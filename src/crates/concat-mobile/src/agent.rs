@@ -67,6 +67,8 @@ impl Ended {
                 | Event::FillersFailed { .. }
                 | Event::PausesDone { .. }
                 | Event::PausesFailed { .. }
+                | Event::SpeechDone { .. }
+                | Event::SpeechFailed { .. }
                 | Event::CutoutDone { .. }
                 | Event::CutoutFailed { .. }
                 | Event::MeasureDone { .. }
