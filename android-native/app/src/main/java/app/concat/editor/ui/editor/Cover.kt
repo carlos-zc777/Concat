@@ -80,7 +80,6 @@ fun CoverPanel(
                     AccentButton(stringResource(R.string.phoneCover_thisFrame), onFrame, icon = ConcatIcons.Frame)
                     GhostButton(stringResource(R.string.phoneCover_fromPhotos), onPicture, icon = ConcatIcons.Image)
                 }
-                if (named) GhostButton(stringResource(R.string.phoneCover_useEdits), onReset, icon = ConcatIcons.Reset)
             }
         }
         val working = found.working
@@ -95,7 +94,7 @@ fun CoverPanel(
                     val image = remember(pick) { pick.image.asImageBitmap() }
                     Image(
                         image, contentDescription = stringResource(R.string.phoneCover_pick, shortTimecode(pick.time)), contentScale = ContentScale.Crop,
-                        modifier = Modifier.height(96.dp).aspectRatio((image.width.toFloat() / image.height).coerceIn(0.4f, 2.4f))
+                        modifier = Modifier.height(72.dp).aspectRatio((image.width.toFloat() / image.height).coerceIn(0.4f, 2.4f))
                             .clip(RoundedCornerShape(Radii.sm)).clickable { onPick(pick.time) },
                     )
                 }
@@ -106,5 +105,6 @@ fun CoverPanel(
             AccentButton(stringResource(R.string.phoneCover_write), { auto.titleCover(title) }, enabled = working == null)
         }
         GhostButton(stringResource(R.string.phoneCover_save), auto::saveCover, Modifier.fillMaxWidth(), enabled = working == null, icon = ConcatIcons.Export)
+        if (named) GhostButton(stringResource(R.string.phoneCover_useEdits), onReset, Modifier.fillMaxWidth(), icon = ConcatIcons.Reset)
     }
 }

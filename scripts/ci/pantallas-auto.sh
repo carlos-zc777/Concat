@@ -69,7 +69,7 @@ for _ in $(seq 1 40); do sleep 3; [ -n "$(spot 'Crear Short')" ] && break; done;
 for _ in 1 2 3 4; do adb shell input swipe 250 1550 900 1550 300; sleep 1; done; sleep 2
 adb shell input tap 436 1805; shot 3 auto-portada-1; tap "Buscar los mejores momentos"
 for _ in $(seq 1 30); do sleep 3; [ -n "$(spot 'Toca uno para usarlo:')" ] && break; done; shot 2 auto-portada-2; says | tail -14 | tr '\n' ' '; echo
-tap "Portada en .*"; sleep 4; tap "Título de la portada"; sleep 1; adb shell input text 'Un%sano%sen%sel%sespacio'; sleep 1; keys_away; tap Poner; shot 7 auto-portada-3; tap "Guardar la portada en la galería"; shot 5 auto-portada-4; tap Cerrar; sleep 2
+tap "Portada en .*"; sleep 4; adb shell input swipe 540 2000 540 1500 500; sleep 2; shot 1 auto-portada-baja; tap "Título de la portada"; sleep 1; adb shell input text 'Un%sano%sen%sel%sespacio'; sleep 1; keys_away; [ -z "$(spot Poner)" ] && adb shell input swipe 540 2000 540 1500 500; sleep 1; tap Poner; shot 7 auto-portada-3; [ -z "$(spot 'Guardar la portada en la galería')" ] && adb shell input swipe 540 2000 540 1500 500; sleep 1; tap "Guardar la portada en la galería"; shot 5 auto-portada-4; tap Cerrar; sleep 2
 adb shell "ls -la /sdcard/Pictures/Corte" 2>&1 | tail -3; p=$(adb shell "ls /sdcard/Pictures/Corte/*.png" 2>/dev/null | tr -d '\r' | head -1); [ -n "$p" ] && adb pull "$p" "$out/auto-portada-galeria.png" > /dev/null
 adb logcat -d | grep -E "concat-editor: (follow|short|covers|cover|clean|levels|colour)|failed|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | grep -E "concat|corte|Runtime|Fatal" | tail -25
 adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity; shot 8 auto-proyectos; says | head -30 | tr '\n' ' '; echo
