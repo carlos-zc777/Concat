@@ -416,7 +416,13 @@ impl Ed<'_> {
         let (c, s) = (turn.cos().abs(), turn.sin().abs());
         let scale = match framing {
             Framing::Fit => (fw / (pw * c + ph * s)).min(fh / (pw * s + ph * c)),
-            Framing::Fill => ((fw * c + fh * s) / pw).max((fw * s + fh * c) / ph),
+            // Over the fitted size as it is drawn, whole and even: a fraction
+            // of a pixel lost there would leave a line of what lies behind.
+            Framing::Fill => {
+                let drawn = |side: f64| f64::from((side.round() as u32).max(2) & !1);
+                let (pw, ph) = (drawn(pw), drawn(ph));
+                ((fw * c + fh * s) / pw).max((fw * s + fh * c) / ph)
+            }
         };
         let scale = hold(KeyProperty::Scale, scale);
         self.update(id, |item| {

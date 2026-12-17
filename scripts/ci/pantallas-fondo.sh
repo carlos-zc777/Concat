@@ -7,11 +7,11 @@ u='https://upload.wikimedia.org/wikipedia/commons/4/4c/NASA_Astronaut_Mark_Vande
 curl -fsSL --retry 3 -A 'CorteCI/1.6 (test run)' -o /tmp/nasa.webm "$u" || echo "no person to test with"
 ffmpeg -v error -y -ss 20 -t 8 -i /tmp/nasa.webm -vf "scale=-2:720,crop=406:720,eq=brightness=-0.12:saturation=0.8,colorbalance=rm=.12:bm=-.15" -r 30 -c:v libx264 -pix_fmt yuv420p -c:a aac -ar 44100 /tmp/persona.mp4
 ffmpeg -v error -y -f lavfi -i mandelbrot=s=406x720:r=30 -t 3 -c:v libx264 -pix_fmt yuv420p /tmp/detras.mp4
-ffmpeg -v error -y -ss 60 -i /tmp/nasa.webm -frames:v 1 /tmp/foto.jpg
+ffmpeg -v error -y -f lavfi -i "gradients=s=1280x720:c0=orange:c1=green" -frames:v 1 /tmp/foto.jpg
 ffmpeg -v error -y -f lavfi -i "sine=f=330:d=8" -af volume=0.9 -c:a aac /tmp/musica2.m4a
 for f in persona.mp4 detras.mp4 musica2.m4a; do hand "/tmp/$f" "$f"; done
 adb shell mkdir -p /sdcard/Pictures; adb push /tmp/foto.jpg /sdcard/Pictures/foto.jpg > /dev/null
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/foto.jpg > /dev/null
+adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1; sleep 2
 KEY="$key" BASE="$files" OUT="$out" python3 - <<'PY'
 import base64, json, os, time, urllib.request
 base, out = os.environ["BASE"], os.environ["OUT"]
@@ -66,14 +66,14 @@ lane = ask("track_add", path=path, bottom=True).get("createdId"); ask("clip_add"
 ask("project_save", path=path); ask("project_close", path=path)
 PY
 adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/amano"; sleep 10
-shot 1 mano-0; tool "Igualar volúmenes"; shot 3 mano-volumen-1; says | tr '\n' ' '; echo; tap Igualar; shot 8 mano-volumen-2; says | tr '\n' ' '; echo; tap Cerrar; sleep 2
-tool "Color automático"; shot 7 mano-color; says | grep -iE "color|bien" | head -4
-tool Edición; sleep 2; tool "Quitar fondo"; shot 3 mano-fondo-1; says | tr '\n' ' '; echo
+shot 1 mano-0; tool Audio; sleep 2; tool "Igualar volúmenes"; shot 3 mano-volumen-1; says | tr '\n' ' '; echo; tap Igualar; shot 8 mano-volumen-2; says | tr '\n' ' '; echo; tap Cerrar; sleep 2; tap Atrás; sleep 2
+tool Edición; sleep 2; tool "Color automático"; shot 7 mano-color; says | grep -iE "color|bien" | head -4
+tool "Quitar fondo"; shot 3 mano-fondo-1; says | tr '\n' ' '; echo
 at=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'text="Quitar fondo"' | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 && $2<2100 {x=int(($1+$3)/2); y=int(($2+$4)/2)} END {print x, y}'); adb shell input tap $at
 for n in 2 3 4 5 6 7 8 9; do shot 6 "mano-fondo-$n"; says | grep -E "Quitando|Descargando" || break; done; says | tr '\n' ' '; echo
 shot 1 mano-fondo-listo
 # Another background, out of the phone's own gallery.
 tap "Poner otro fondo"; shot 8 mano-galeria; says | head -20
-photo() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE 'content-desc="(Photo|Foto|Media item|.*taken on|.*tomada)[^"]*"|icon_thumbnail|text="foto\.jpg"' | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}'; }
-at=$(photo); echo "photo at: $at"; [ -n "$at" ] && adb shell input tap $at; shot 10 mano-otro-fondo; says | tr '\n' ' '; echo
+photo() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep -iE 'content-desc="(Photo|Foto|Media item|.*taken on|.*tomada)[^"]*"|text="foto\.jpg"' | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' | awk 'NF==4 {print int(($1+$3)/2), int(($2+$4)/2)}'; }
+at=$(photo); echo "photo at: $at"; if [ -n "$at" ]; then adb shell input tap $at; else shot 1 galeria-sin-foto; adb shell input keyevent KEYCODE_BACK; fi; shot 10 mano-otro-fondo; says | tr '\n' ' '; echo
 adb logcat -d | grep -E "cutout:|levels:|colour:|failed|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | grep -E "concat|corte|Runtime|Fatal" | tail -20

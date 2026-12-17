@@ -17,6 +17,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use concat_doc::model::{Cutout, CutoutMode, Stroke, Subject};
@@ -31,6 +32,16 @@ const REACH_MS: u64 = 2500 / MASK_RATE as u64;
 /// How many decoded masks and how many resolved ones stay in memory. A
 /// mask is 64 KB; both together stay under forty megabytes.
 const CACHED: usize = 300;
+
+/// Counts every change to the masks of this process; see [`mask_changes`].
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// A number that moves whenever masks are written or forgotten. Whoever
+/// keeps something made from a store's list of them - a preview's plan -
+/// keeps this beside it, since the document does not change with them.
+pub fn mask_changes() -> u64 {
+    CHANGES.load(Ordering::Acquire)
+}
 
 /// The directory a media file's masks for `subject` live in under
 /// `project`.
@@ -283,6 +294,7 @@ impl MaskStore {
         if let Ok(mut cache) = mask_cache().lock() {
             cache.put(file, Arc::new(mask.clone()));
         }
+        CHANGES.fetch_add(1, Ordering::AcqRel);
         Ok(())
     }
 
@@ -306,6 +318,7 @@ impl MaskStore {
         // with the masks, and any resolved mask that used one.
         let _ = std::fs::remove_dir_all(self.dir.join("strokes"));
         let _ = std::fs::remove_dir(&self.dir);
+        CHANGES.fetch_add(1, Ordering::AcqRel);
     }
 }
 

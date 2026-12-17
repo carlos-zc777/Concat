@@ -82,6 +82,8 @@ struct PlanEntry {
     rate: (i64, i64),
     color_space: ColorSpace,
     canvas: [u8; 4],
+    /// The cutouts' masks it was built with, which the clips do not tell.
+    masks: u64,
     plan: Arc<concat_export::PreviewPlan>,
 }
 
@@ -299,6 +301,9 @@ impl Monitor {
             i64::from(settings.rate.num()),
             i64::from(settings.rate.den()),
         );
+        // Read before the plan is built: a mask written meanwhile counts
+        // as one it does not have.
+        let masks = concat_vision::mask_changes();
         let mut slot = self
             .plan
             .lock()
@@ -309,6 +314,7 @@ impl Monitor {
             && entry.rate == rate
             && entry.color_space == spec.color_space
             && entry.canvas == spec.canvas
+            && entry.masks == masks
             && (Arc::ptr_eq(&entry.clips, &clips) || *entry.clips == *clips)
         {
             return Arc::clone(&entry.plan);
@@ -329,6 +335,7 @@ impl Monitor {
             rate,
             color_space: spec.color_space,
             canvas: spec.canvas,
+            masks,
             plan: Arc::clone(&plan),
         });
         plan
