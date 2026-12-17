@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -242,7 +243,24 @@ fun MyVoicesPanel(model: MyVoicesViewModel, editor: EditorViewModel, clip: Clip?
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) model.record()
         else ask.launch(Manifest.permission.RECORD_AUDIO)
     }
-    ToolPanel(stringResource(R.string.phoneVoices_title), onClose = onClose, scroll = false, padding = PaddingValues(0.dp)) {
+    fun save() = model.save(name) { saved ->
+        name = ""
+        agreed = false
+        onUse(saved)
+    }
+    ToolPanel(
+        stringResource(R.string.phoneVoices_title), onClose = onClose, scroll = false, padding = PaddingValues(0.dp),
+        // What comes next is always in sight, however little room there is for the rest.
+        actions = {
+            val place = Modifier.padding(end = 8.dp)
+            when {
+                ui.saving -> CircularProgressIndicator(place.size(22.dp), color = ConcatColors.accent, strokeWidth = 2.dp)
+                ui.recording != null -> AccentButton(stringResource(R.string.phoneVoices_stop), onClick = model::stop, modifier = place, height = 34.dp)
+                ui.sample != null -> AccentButton(stringResource(R.string.phoneVoices_save), onClick = ::save, modifier = place, enabled = agreed && name.isNotBlank(), height = 34.dp)
+                else -> AccentButton(stringResource(R.string.phoneVoices_record), onClick = ::record, modifier = place, icon = ConcatIcons.Mic, height = 34.dp)
+            }
+        },
+    ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -276,7 +294,6 @@ fun MyVoicesPanel(model: MyVoicesViewModel, editor: EditorViewModel, clip: Clip?
                         color = if (enough) ConcatColors.accent else ConcatColors.fg, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                     )
                     LinearProgressIndicator({ (recording / ENOUGH).toFloat().coerceAtMost(1f) }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
-                    AccentButton(stringResource(R.string.phoneVoices_stop), onClick = model::stop, modifier = Modifier.fillMaxWidth())
                 }
                 sample != null -> {
                     GhostButton(
@@ -294,20 +311,12 @@ fun MyVoicesPanel(model: MyVoicesViewModel, editor: EditorViewModel, clip: Clip?
                         )
                         Text(stringResource(R.string.phoneVoices_mine), color = ConcatColors.fg, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     }
-                    if (ui.saving) {
-                        CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally), color = ConcatColors.accent)
-                    } else {
-                        AccentButton(stringResource(R.string.phoneVoices_save), onClick = {
-                            model.save(name) { saved ->
-                                name = ""
-                                agreed = false
-                                onUse(saved)
-                            }
-                        }, modifier = Modifier.fillMaxWidth(), enabled = agreed && name.isNotBlank())
-                        GhostButton(stringResource(R.string.phoneVoices_again), onClick = model::drop, modifier = Modifier.fillMaxWidth())
-                    }
+                    if (!ui.saving) GhostButton(stringResource(R.string.phoneVoices_again), onClick = model::drop, modifier = Modifier.fillMaxWidth())
                 }
                 else -> {
+                    if (clip != null && file != null && clip.kind.hasSound) {
+                        GhostButton(stringResource(R.string.phoneVoices_fromClip), onClick = { model.take(clip, file) }, modifier = Modifier.fillMaxWidth())
+                    }
                     Text(stringResource(R.string.phoneVoices_how), color = ConcatColors.fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     for ((number, step) in listOf(R.string.phoneVoices_step1, R.string.phoneVoices_step2, R.string.phoneVoices_step3, R.string.phoneVoices_step4).withIndex()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -315,12 +324,7 @@ fun MyVoicesPanel(model: MyVoicesViewModel, editor: EditorViewModel, clip: Clip?
                             Text(stringResource(step), color = ConcatColors.fgMuted, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f))
                         }
                     }
-                    AccentButton(stringResource(R.string.phoneVoices_record), onClick = ::record, modifier = Modifier.fillMaxWidth(), icon = ConcatIcons.Mic)
-                    if (clip != null && file != null && clip.kind.hasSound) {
-                        GhostButton(stringResource(R.string.phoneVoices_fromClip), onClick = { model.take(clip, file) }, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        PanelLabel(stringResource(R.string.phoneVoices_clipHint))
-                    }
+                    if (clip == null) PanelLabel(stringResource(R.string.phoneVoices_clipHint))
                     PanelLabel(stringResource(R.string.phoneVoices_private))
                 }
             }

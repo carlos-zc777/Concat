@@ -1,7 +1,8 @@
 # A voice of one's own: taken from a clip, saved, its model downloaded, and
 # read with by hand and by an agent. Sourced by pantallas-corte.sh, with its
 # functions. The voice is a public domain reading the engine carries.
-ffmpeg -v error -y -i src/crates/concat-speech/voices/mark-f-smith.flac -f lavfi -i testsrc2=s=406x720:r=30 -map 1:v -map 0:a -t 14 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/lector.mp4
+curl -fsSL -o /tmp/lector.flac "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/src/crates/concat-speech/voices/mark-f-smith.flac"
+ffmpeg -v error -y -i /tmp/lector.flac -f lavfi -i testsrc2=s=406x720:r=30 -map 1:v -map 0:a -t 14 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac /tmp/lector.mp4
 adb push /tmp/lector.mp4 "$files/lector.mp4" > /dev/null
 cat > /tmp/puerta.py <<'PY'
 import json, os, time, urllib.request
@@ -26,7 +27,7 @@ adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.e
 tool Audio; sleep 2; tool "Mis voces"; shot 3 voz-1; says | tr '\n' ' '; echo
 tap Grabar; shot 4 voz-grabando; sleep 8; tap Terminar; shot 3 voz-grabada; tap "Volver a empezar"; sleep 2
 tap "Usar la voz del clip"; sleep 2; tap "Nombre de la voz"; sleep 1; adb shell input text Lector; keys_away; shot 1 voz-2; says | tr '\n' ' '; echo
-tap "Es mi voz, o .*"; sleep 1; tap "Guardar mi voz"; shot 8 voz-3; says | tr '\n' ' '; echo
+tap "Es mi voz, o .*"; sleep 1; shot 1 voz-2b; tap "Guardar mi voz"; shot 8 voz-3; says | tr '\n' ' '; echo
 began=$(date +%s)
 # The only one left to download in the list.
 tap Descargar; shot 5 voz-descargando
