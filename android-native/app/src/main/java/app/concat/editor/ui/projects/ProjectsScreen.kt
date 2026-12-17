@@ -4,6 +4,22 @@
 package app.concat.editor.ui.projects
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.platform.LocalContext
+import app.concat.editor.ui.NewVersion
+import app.concat.editor.ui.Updates
+import app.concat.editor.ui.components.AccentButton
+import app.concat.editor.ui.components.GhostButton
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import android.graphics.BitmapFactory
@@ -100,6 +116,10 @@ data class ProjectsUi(
     val loading: Boolean = true,
     val message: String? = null,
     val fake: Boolean = false,
+    /** A copy being saved or opened: which, and how far (0..1), or null when that cannot be told. */
+    val copying: Pair<Int, Float?>? = null,
+    /** A newer Corte, to tell of. */
+    val update: NewVersion? = null,
 )
 
 /** The aspect choices for a new project, as frame sizes. */
@@ -251,6 +271,82 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
+
+    private fun copying(@StringRes label: Int, body: suspend () -> String) {
+        if (_ui.value.copying != null) return
+        _ui.update { it.copy(copying = label to null) }
+        viewModelScope.launch {
+            val said = try {
+                body()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w("concat-editor", "copy failed", error)
+                t(R.string.phoneBackup_failed, error.message.orEmpty())
+            }
+            _ui.update { it.copy(copying = null, message = said) }
+            reload()
+        }
+    }
+
+    private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    /** The whole project, its videos and photos with it, in one file where the person chose. */
+    fun backup(project: ProjectInfo, to: Uri) = copying(R.string.phoneBackup_saving) {
+        val resolver = getApplication<Application>().contentResolver
+        val packed = withContext(Dispatchers.IO) {
+            try {
+                resolver.openOutputStream(to, "w").use { out ->
+                    Backup.write(File(project.path), out ?: throw IOException("the file did not open")) { done ->
+                        _ui.update { it.copy(copying = R.string.phoneBackup_saving to done) }
+                    }
+                }
+            } catch (error: Exception) {
+                // Half a copy is worse than none.
+                runCatching { DocumentsContract.deleteDocument(resolver, to) }
+                throw error
+            }
+        }
+        Log.i("concat-editor", "backup: saved, ${packed.missing.size} missing")
+        if (packed.missing.isEmpty()) t(R.string.phoneBackup_saved, project.name)
+        else t(R.string.phoneBackup_savedMissing, project.name, packed.missing.size, packed.missing.take(3).joinToString())
+    }
+
+    /** A project out of a file [backup] made, here or on another phone, beside the others. */
+    fun restore(from: Uri) = copying(R.string.phoneBackup_opening) {
+        val resolver = getApplication<Application>().contentResolver
+        val size = resolver.openAssetFileDescriptor(from, "r")?.use { it.length } ?: -1L
+        val folder = File(app.projectsDir, "copia-${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            withContext(Dispatchers.IO) {
+                resolver.openInputStream(from).use { input ->
+                    Backup.read(input ?: throw IOException("the file did not open"), folder, app.mediaDir) { done ->
+                        if (size > 0) _ui.update { it.copy(copying = R.string.phoneBackup_opening to (done.toFloat() / size).coerceIn(0f, 1f)) }
+                    }
+                }
+            }
+            val view = app.api.open(folder.absolutePath)
+            val name = uniqueName(view.name.ifBlank { "Corte" })
+            app.api.rename(folder.absolutePath, name)
+            app.api.close(folder.absolutePath, save = true)
+            Log.i("concat-editor", "backup: opened, ${view.clips.size} clips")
+            t(R.string.phoneBackup_opened, name)
+        } catch (error: Exception) {
+            runCatching { app.api.close(folder.absolutePath, save = false) }
+            withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
+            throw error
+        }
+    }
+
+    /** Once a day, whether there is a newer Corte. */
+    fun checkUpdate() {
+        viewModelScope.launch { Updates.daily(getApplication())?.let { found -> _ui.update { it.copy(update = found) } } }
+    }
+
+    fun leaveUpdate() {
+        _ui.value.update?.let { Updates.leave(getApplication(), it.version) }
+        _ui.update { it.copy(update = null) }
+    }
 }
 
 /**
@@ -272,7 +368,19 @@ fun ProjectsScreen(
     var templates by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
-    LaunchedEffect(Unit) { model.reload() }
+    LaunchedEffect(Unit) {
+        model.reload()
+        model.checkUpdate()
+    }
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf<ProjectInfo?>(null) }
+    // Not "application/zip": some phones would add .zip to the name.
+    val saveCopy = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val project = saving
+        saving = null
+        if (uri != null && project != null) model.backup(project, uri)
+    }
+    val openCopy = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.restore(uri) }
     val shown = ui.projects
         .filter { query.isBlank() || it.info.name.contains(query.trim(), ignoreCase = true) }
         .sortedByDescending { it.info.openedAt }
@@ -314,6 +422,22 @@ fun ProjectsScreen(
                         }
                     }
                 }
+                ui.update?.let { found ->
+                    item {
+                        UpdateCard(found, onGet = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(found.page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }, onLeave = model::leaveUpdate)
+                    }
+                }
+                ui.copying?.let { (label, done) ->
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            Text(stringResource(label) + if (done != null) " · ${(done * 100).toInt()}%" else "…", style = ConcatType.label, color = ConcatColors.fgMuted)
+                            if (done != null) LinearProgressIndicator({ done }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
+                            else LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.raised)
+                        }
+                    }
+                }
                 item { SectionTitle(stringResource(R.string.start_newProject)) }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -325,6 +449,15 @@ fun ProjectsScreen(
             }
             if (shown.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.start_recentProjects), ui.projects.size) }
+            }
+            if (!searching && !ui.loading) {
+                item {
+                    TextButton(onClick = { openCopy.launch(arrayOf("*/*")) }, enabled = ui.copying == null) {
+                        ConcatIcon(ConcatIcons.Import, tint = ConcatColors.accent, size = 18.dp)
+                        Spacer(Modifier.width(Spacing.sm))
+                        Text(stringResource(R.string.phoneBackup_open), color = ConcatColors.accent)
+                    }
+                }
             }
             if (!ui.loading && shown.isEmpty()) {
                 item {
@@ -343,6 +476,10 @@ fun ProjectsScreen(
                     onRename = { renaming = card.info },
                     onDuplicate = { model.duplicate(card.info) },
                     onSaveTemplate = { model.saveTemplate(card.info) },
+                    onBackup = {
+                        saving = card.info
+                        saveCopy.launch(card.info.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60) + Backup.EXTENSION)
+                    },
                     onDelete = { deleting = card.info },
                 )
             }
@@ -410,6 +547,23 @@ private fun SectionTitle(text: String, count: Int? = null) {
     Row(Modifier.padding(top = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = ConcatType.title, color = ConcatColors.fg)
         if (count != null) Text("  $count", style = ConcatType.label, color = ConcatColors.fgDim)
+    }
+}
+
+/** There is a newer Corte: what is new, and the way to it. */
+@Composable
+private fun UpdateCard(found: NewVersion, onGet: () -> Unit, onLeave: () -> Unit) {
+    val card = RoundedCornerShape(Radii.lg)
+    Column(
+        Modifier.fillMaxWidth().clip(card).background(ConcatColors.accentSoft).border(1.dp, ConcatColors.accent, card).padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Text(stringResource(R.string.phoneUpdate_title, found.version), style = ConcatType.heading, color = ConcatColors.fg)
+        if (found.notes.isNotEmpty()) Text(found.notes, style = ConcatType.label, color = ConcatColors.fgMuted, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AccentButton(stringResource(R.string.phoneUpdate_get), onGet, height = 36.dp)
+            GhostButton(stringResource(R.string.phoneUpdate_leave), onLeave, height = 36.dp)
+        }
     }
 }
 
@@ -518,6 +672,7 @@ private fun ProjectEntry(
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onSaveTemplate: () -> Unit,
+    onBackup: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -540,7 +695,7 @@ private fun ProjectEntry(
     val more: @Composable () -> Unit = {
         Box {
             IconAction(ConcatIcons.More, stringResource(R.string.trackHeader_more), { menu = true }, size = 18.dp)
-            ProjectMenu(menu, { menu = false }, onRename, onDuplicate, onSaveTemplate, onDelete)
+            ProjectMenu(menu, { menu = false }, onRename, onDuplicate, onSaveTemplate, onBackup, onDelete)
         }
     }
     if (large) {
@@ -589,7 +744,7 @@ private fun ProjectWords(name: String, facts: String, modifier: Modifier) {
 }
 
 @Composable
-private fun ProjectMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveTemplate: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit) {
     DropdownMenu(expanded = open, onDismissRequest = onDismiss, containerColor = ConcatColors.launchRaised) {
         DropdownMenuItem(text = { Text(stringResource(R.string.phoneCommon_rename)) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
             onDismiss()
@@ -602,6 +757,10 @@ private fun ProjectMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Un
         DropdownMenuItem(text = { Text(stringResource(R.string.phoneTemplates_saveAs)) }, leadingIcon = { ConcatIcon(ConcatIcons.Slot, size = 18.dp) }, onClick = {
             onDismiss()
             onSaveTemplate()
+        })
+        DropdownMenuItem(text = { Text(stringResource(R.string.phoneBackup_save)) }, leadingIcon = { ConcatIcon(ConcatIcons.Export, size = 18.dp) }, onClick = {
+            onDismiss()
+            onBackup()
         })
         DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
             onDismiss()

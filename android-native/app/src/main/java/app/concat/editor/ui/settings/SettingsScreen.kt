@@ -61,6 +61,7 @@ import app.concat.editor.api.VersionInfo
 import app.concat.editor.concat
 import app.concat.editor.models.sizeLabel
 import app.concat.editor.ui.Palette
+import app.concat.editor.ui.Updates
 import app.concat.editor.ui.editor.ModelFacts
 import app.concat.editor.ui.icons.ConcatIcons
 import java.io.File
@@ -102,7 +103,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
  * to logcat only.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, model: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, onGuide: () -> Unit = {}, model: SettingsViewModel = viewModel()) {
     val models by model.models.state.collectAsStateWithLifecycle()
     val version by model.version.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<ModelInfo?>(null) }
@@ -141,6 +142,17 @@ fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, model: Setting
                 }
             }
             item { AgentCard(model) }
+            item { Heading(stringResource(R.string.phoneGuide_title)) }
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).clickable(onClick = onGuide).padding(12.dp),
+                ) {
+                    Text(stringResource(R.string.phoneGuide_open), color = Palette.text, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.phoneGuide_openExplain), color = Palette.muted, fontSize = 12.sp)
+                }
+            }
+            item { Heading(stringResource(R.string.phoneUpdate_heading)) }
+            item { UpdateRow() }
             item { Heading(stringResource(R.string.settings_about)) }
             item {
                 Column(
@@ -252,6 +264,52 @@ private fun LanguageChoice(name: String, chosen: Boolean, onClick: () -> Unit) =
         fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
     )
+
+/** Whether Corte asks for newer versions by itself, and asking now. */
+@Composable
+private fun UpdateRow() {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var wanted by remember { mutableStateOf(Updates.wanted(context)) }
+    var said by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = wanted, role = Role.Switch, onValueChange = {
+                wanted = it
+                Updates.setWanted(context, it)
+            }),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.phoneUpdate_wanted), color = Palette.text, fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.phoneUpdate_wantedExplain), color = Palette.muted, fontSize = 12.sp)
+            }
+            Switch(checked = wanted, onCheckedChange = null)
+        }
+        said?.let { Text(it, color = Palette.muted, fontSize = 12.sp) }
+        OutlinedButton(
+            onClick = {
+                page?.let { found ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(found)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    return@OutlinedButton
+                }
+                asking = true
+                scope.launch {
+                    runCatching { Updates.ask() }
+                        .onSuccess { found ->
+                            page = found?.page
+                            said = if (found == null) context.getString(R.string.phoneUpdate_none) else context.getString(R.string.phoneUpdate_title, found.version)
+                        }
+                        .onFailure { said = context.getString(R.string.phoneUpdate_noNetwork) }
+                    asking = false
+                }
+            },
+            enabled = !asking, modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(if (page != null) R.string.phoneUpdate_get else R.string.phoneUpdate_ask)) }
+    }
+}
 
 /** The door AI agents edit through: on or off, and how to set an agent up with it. */
 @Composable

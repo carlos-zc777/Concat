@@ -24,6 +24,8 @@ tool() {
 keys_away() { adb shell dumpsys input_method | grep -q 'mInputShown=true' && { adb shell input keyevent KEYCODE_BACK; sleep 2; }; }
 # Holds a finger on it.
 hold() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input swipe $at $at 900; else echo "not on screen: $1"; fi; }
+# The guide that opens by itself on the home screen, left.
+no_guide() { sleep 4; [ -n "$(spot '(Saltar|Skip)')" ] && { shot 1 guia-primera; tap '(Saltar|Skip)'; sleep 2; }; }
 # Everything written on screen, a line each.
 says() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '\n' ' ' | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | sed 's/&#10;/\n/g' | grep -vE '^ *$'; }
 # The emulator's own apps stall now and then, and their dialog covers ours.
@@ -131,7 +133,7 @@ fi
 # an agent (this script, over MCP's HTTP transport) adds a title to the
 # project on screen.
 adb shell am force-stop $package
-adb shell am start -W -n $package/app.concat.editor.MainActivity; sleep 8
+adb shell am start -W -n $package/app.concat.editor.MainActivity; sleep 8; no_guide
 for _ in 1 2 3 4 5; do tap Ajustes; sleep 4; [ -n "$(spot Exportar)" ] || [ -z "$(spot Bienvenido)" ] && break; sleep 4; done
 for _ in 1 2 3 4; do [ -n "$(spot 'Dejar que un agente de IA edite')" ] && break; adb shell input swipe 540 1800 540 700 400; sleep 1; done
 tap 'Dejar que un agente de IA edite'; sleep 3
@@ -303,6 +305,7 @@ adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" |
 . scripts/ci/pantallas-voz.sh
 . scripts/ci/pantallas-apoyo.sh
 . scripts/ci/pantallas-auto.sh
+. scripts/ci/pantallas-copia.sh
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }

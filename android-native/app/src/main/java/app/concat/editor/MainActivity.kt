@@ -22,6 +22,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.concat.editor.engine.Wakefulness
 import app.concat.editor.ui.EngineFailedScreen
+import app.concat.editor.ui.GuideScreen
+import app.concat.editor.ui.GuideSeen
 import app.concat.editor.ui.agents.AgentsScreen
 import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.projects.ProjectsScreen
@@ -74,9 +76,11 @@ class MainActivity : ComponentActivity() {
                 var settings by rememberSaveable { mutableStateOf(false) }
                 // The agents' screen lies over the one it was opened from, which stays as it was.
                 var agents by rememberSaveable { mutableStateOf(false) }
+                // The guide, once by itself to whoever is new, and whenever it is asked for.
+                var guide by rememberSaveable { mutableStateOf(opening == null && !GuideSeen.seen(this)) }
                 val path = open
                 if (path == null && settings) {
-                    SettingsScreen(onBack = { settings = false }, onAgents = { agents = true })
+                    SettingsScreen(onBack = { settings = false }, onAgents = { agents = true }, onGuide = { guide = true })
                 } else if (path == null) {
                     ProjectsScreen(
                         onOpen = { project, startTool ->
@@ -91,6 +95,19 @@ class MainActivity : ComponentActivity() {
                         open = null
                         tool = null
                     }, startTool = tool, onAgents = { agents = true })
+                }
+                if (guide && path == null) {
+                    GuideScreen(
+                        onDone = {
+                            GuideSeen.mark(this)
+                            guide = false
+                        },
+                        onAgents = {
+                            GuideSeen.mark(this)
+                            guide = false
+                            agents = true
+                        },
+                    )
                 }
                 if (agents) AgentsScreen(project = path, onBack = { agents = false })
             }
