@@ -812,6 +812,7 @@
   "phoneSounds.impact": "Impacto",
   "phoneSounds.key": "Tecla",
   "phoneSounds.place": "Poner",
+  "phoneSounds.placed": "{0}: puesto",
   "phoneSounds.pop": "Pop",
   "phoneSounds.quickWhoosh": "Transición rápida",
   "phoneSounds.riser": "Subida de tensión",

@@ -812,6 +812,7 @@
   "phoneSounds.impact": "Impact",
   "phoneSounds.key": "Key",
   "phoneSounds.place": "Place",
+  "phoneSounds.placed": "{0}: placed",
   "phoneSounds.pop": "Pop",
   "phoneSounds.quickWhoosh": "Quick whoosh",
   "phoneSounds.riser": "Riser",

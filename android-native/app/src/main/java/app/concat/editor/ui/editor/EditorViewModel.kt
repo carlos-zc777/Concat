@@ -701,7 +701,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     on.isNotEmpty() && on.all { clip -> view.mediaOf(clip)?.path.orEmpty().contains("/${SoundEffect.FOLDER}/") } &&
                         on.none { it.start < at + length && it.end > at }
                 }?.id ?: apply(Commands.addTrack(bottom = true)).createdId ?: return@change null
-                apply(Commands.addClip(media, lane, at, ripple = false))
+                apply(Commands.addClip(media, lane, at, ripple = false)).also { say(getApplication<Application>().getString(R.string.phoneSounds_placed, t(effect.label))) }
             }
         }
     }
