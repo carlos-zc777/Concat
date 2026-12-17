@@ -306,6 +306,7 @@ adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" |
 . scripts/ci/pantallas-apoyo.sh
 . scripts/ci/pantallas-auto.sh
 . scripts/ci/pantallas-copia.sh
+. scripts/ci/pantallas-guion.sh
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }

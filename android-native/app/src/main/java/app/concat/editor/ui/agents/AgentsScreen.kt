@@ -176,6 +176,8 @@ private val REQUESTS = listOf(
     R.string.phoneRequests_support to R.string.phoneRequests_supportText,
     R.string.phoneRequests_sounds to R.string.phoneRequests_soundsText,
     R.string.phoneRequests_shorts to R.string.phoneRequests_shortsText,
+    R.string.phoneRequests_idea to R.string.phoneRequests_ideaText,
+    R.string.phoneRequests_dub to R.string.phoneRequests_dubText,
     R.string.phoneRequests_chapters to R.string.phoneRequests_chaptersText,
 )
 

@@ -366,6 +366,7 @@ fun ProjectsScreen(
     var creating by remember { mutableStateOf<String?>(null) }
     var shape by remember { mutableStateOf(Aspect.Portrait) }
     var templates by remember { mutableStateOf(false) }
+    var scripting by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
     LaunchedEffect(Unit) {
@@ -447,6 +448,21 @@ fun ProjectsScreen(
                     }
                 }
             }
+            if (!searching) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)
+                            .clickable(role = Role.Button) { scripting = true }.padding(Spacing.lg),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                    ) {
+                        ConcatIcon(ConcatIcons.Book, tint = ConcatColors.accent, size = 24.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.phoneScript_title), style = ConcatType.heading, color = ConcatColors.fg)
+                            Text(stringResource(R.string.phoneScript_card), style = ConcatType.label, color = ConcatColors.fgMuted)
+                        }
+                    }
+                }
+            }
             if (shown.isNotEmpty()) {
                 item { SectionTitle(stringResource(R.string.start_recentProjects), ui.projects.size) }
             }
@@ -524,6 +540,13 @@ fun ProjectsScreen(
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
+    }
+    if (scripting) {
+        val named = stringResource(R.string.phoneProjects_defaultName, remember { SimpleDateFormat("MMM d HH.mm", Locale.getDefault()).format(Date()) })
+        ScriptSheet(named, onDismiss = { scripting = false }, onOpen = { path ->
+            scripting = false
+            onOpen(path, null)
+        })
     }
     if (templates) {
         TemplatesSheet(onDismiss = { templates = false }, onOpen = { path ->

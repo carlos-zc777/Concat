@@ -24,6 +24,8 @@ const REMEMBERED: usize = 8;
 const READER: &str = "pocket-tts";
 /// The phone's own voice: its model, and its number.
 const PHONE: (&str, i32) = ("system-voice", 3000);
+/// The fastest a reading is made to fit: past it words are lost.
+const FASTEST: f64 = 1.33;
 /// The languages a saved voice reads in.
 const LANGUAGES: [&str; 5] = ["es", "en", "pt", "it", "de"];
 
@@ -31,6 +33,8 @@ const LANGUAGES: [&str; 5] = ["es", "en", "pt", "it", "de"];
 #[derive(Clone, Debug)]
 struct Place {
     start: f64,
+    /// Seconds it has to fit in, when it has.
+    fit: Option<f64>,
     track: Option<String>,
 }
 
@@ -51,6 +55,7 @@ pub(crate) fn say_schema() -> Value {
             "voice": { "type": "string", "default": "phone", "description": "A saved voice, by its name or id from `voices_list`, or \"phone\" for the phone's own." },
             "language": { "type": "string", "enum": LANGUAGES, "default": "es", "description": "The language of the text, for a saved voice." },
             "start": { "type": "number", "minimum": 0, "default": 0, "description": "Seconds on the timeline to put it at." },
+            "fit": { "type": ["number", "null"], "minimum": 0.2, "default": null, "description": "Seconds it has to fit in, as when a line takes another's place: a longer reading is sped up, its pitch kept, to a third faster at most. `tooLong` in the answer says how far it still runs over: shorten the text then." },
             "trackId": { "type": ["string", "null"], "default": null, "description": "A lane with room there; a new one when absent." },
             "job": { "type": ["string", "null"], "default": null, "description": "A reading already started: waits for it instead of starting another. Only `path` is then needed." },
         },
@@ -110,6 +115,7 @@ pub(crate) fn say(arguments: &Value, backend: &mut dyn Backend) -> Result<Value,
                 .ok_or_else(|| ApiError::invalid("invalid arguments: missing field `text`"))?;
             let place = Place {
                 start: arguments.get("start").and_then(Value::as_f64).unwrap_or(0.0).max(0.0),
+                fit: arguments.get("fit").and_then(Value::as_f64).filter(|fit| *fit > 0.1),
                 track: field("trackId").map(str::to_owned),
             };
             let voice = field("voice").unwrap_or("phone");
@@ -146,12 +152,22 @@ pub(crate) fn say(arguments: &Value, backend: &mut dyn Backend) -> Result<Value,
         None => edit(json!({ "op": "addTrack", "bottom": true }))?["createdId"].clone(),
     };
     let added = edit(json!({ "op": "addClip", "mediaId": media, "trackId": track, "start": place.start, "ripple": false }))?;
+    let read = event["duration"].as_f64().unwrap_or(0.0);
+    let speed = place.fit.map_or(1.0, |fit| (read / fit).clamp(1.0, FASTEST));
+    if speed > 1.01 {
+        edit(json!({ "op": "setClipSpeed", "clipId": added["createdId"], "speed": speed, "ripple": false }))?;
+    }
+    let lasts = read / speed;
+    let over = place.fit.map_or(0.0, |fit| (lasts - fit).max(0.0));
+    let round = |value: f64| (value * 100.0).round() / 100.0;
     Ok(json!({
         "state": "done",
         "clip": added["createdId"],
         "track": track,
         "start": place.start,
-        "duration": event["duration"],
+        "duration": round(lasts),
+        "speed": round(speed),
+        "tooLong": if over > 0.05 { json!(round(over)) } else { Value::Null },
         "note": "a model reads: have the person listen to names and numbers",
     }))
 }
