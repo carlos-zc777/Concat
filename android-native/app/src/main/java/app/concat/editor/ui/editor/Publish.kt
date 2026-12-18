@@ -124,9 +124,6 @@ fun PublishPanel(boost: BoostViewModel, project: String, onExport: () -> Unit, o
         if (working != null) return@ToolPanel WorkingRow(working, boost::cancel)
         ui.said?.let { Text(it, style = ConcatType.label, color = ConcatColors.fg) }
         PanelLabel(stringResource(R.string.phonePublish_explain))
-        OutlinedTextField(notes.title, { change(notes.copy(title = it)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.phonePublish_videoTitle)) }, maxLines = 2)
-        OutlinedTextField(notes.description, { change(notes.copy(description = it)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.phonePublish_description)) }, maxLines = 8)
-        OutlinedTextField(notes.tags, { change(notes.copy(tags = it)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.phonePublish_tags)) }, maxLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             GhostButton(
                 stringResource(R.string.phonePublish_chapters),
@@ -143,5 +140,8 @@ fun PublishPanel(boost: BoostViewModel, project: String, onExport: () -> Unit, o
             )
         }
         if (model == null) PanelLabel(stringResource(R.string.phoneClean_needsModel))
+        OutlinedTextField(notes.title, { change(notes.copy(title = it)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.phonePublish_videoTitle)) }, maxLines = 2)
+        OutlinedTextField(notes.description, { change(notes.copy(description = it)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.phonePublish_description)) }, maxLines = 8)
+        OutlinedTextField(notes.tags, { change(notes.copy(tags = it)) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.phonePublish_tags)) }, maxLines = 3)
     }
 }
