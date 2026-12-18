@@ -51,7 +51,9 @@ tool Gancho; shot 2 gancho-1; tap "Escuchar y proponer"; until_back "Escuchar y 
 tap Poner; sleep 4; shot 1 gancho-3; tap Cerrar; sleep 2; adb shell input swipe 300 1550 900 1550 300; sleep 3; shot 1 gancho-4
 tool Censurar; shot 2 censura-1; tap "Palabras a tapar.*"; sleep 1; adb shell input text 'pueden,afectar'; sleep 1; keys_away; tap "Tapar palabras"; until_back "Tapar palabras" 60
 shot 1 censura-2; echo "censura: $(says | tail -10 | tr '\n' '|')"; tap Cerrar; sleep 2
+# The beep track stays picked after Censurar: start again so the main tools are back.
+adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 10
 tool Publicar; shot 2 publicar-1; tap "Título"; sleep 1; adb shell input text 'Mi%sprimer%svideo'; sleep 1; keys_away; tap "Hacer capítulos"; until_back "Hacer capítulos" 60
 shot 1 publicar-2; echo "publicar: $(says | tail -12 | tr '\n' '|')"; tap "Copiar todo"; sleep 1; tap Cerrar; sleep 2
 KEY="$key" BASE="$files" PYTHONPATH=/tmp python3 -c 'from puerta21 import *; clips(base + "/Concat/smoke")'
-adb logcat -d | grep -E "concat-editor: (zoom|beats|censor)|failed|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | grep -E "concat|corte|Runtime|Fatal" | tail -15
+adb logcat -d | grep -E "concat-editor: (zoom|beats|censor|chapters)|failed|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | grep -E "concat|corte|Runtime|Fatal" | tail -15

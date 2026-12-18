@@ -295,6 +295,7 @@ class BoostViewModel(application: Application, private val path: String, private
         val heard = words(R.string.phonePublish_chaptersWorking, model, language)
         val length = editor.ui.value.view?.duration ?: 0.0
         val made = chaptersOf(heard, length) { t(R.string.phonePublish_part, it) }
+        Log.i(TAG, "chapters: ${made.size} over ${length.toInt()} s")
         if (made.isEmpty()) return@work t(R.string.phonePublish_chaptersShort)
         then(made)
         t(R.string.phonePublish_chaptersDone, made.size)
