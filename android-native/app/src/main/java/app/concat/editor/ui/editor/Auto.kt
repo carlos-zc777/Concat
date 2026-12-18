@@ -502,7 +502,7 @@ internal fun WorkingRow(working: Working, onCancel: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun SwitchRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, note: String? = null, enabled: Boolean = true) {
+internal fun SwitchRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, note: String? = null, enabled: Boolean = true) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
             Text(text, style = ConcatType.label, color = if (enabled) ConcatColors.fg else ConcatColors.fgDim)

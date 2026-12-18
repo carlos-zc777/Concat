@@ -136,6 +136,18 @@ fun ExportSheet(model: EditorViewModel, onGo: (ExportProblem) -> Unit, onDismiss
                         onClick = { context.startActivity(model.exports.shareIntent(now)) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.phoneSheets_share)) }
+                    var told by remember { mutableStateOf<String?>(null) }
+                    val copiedNote = stringResource(R.string.phonePublish_youtubeNote)
+                    OutlinedButton(
+                        onClick = {
+                            val notes = PublishNotes.read(context, model.path)
+                            val uri = now.published ?: androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", now.file)
+                            uploadToYouTube(context, uri, notes)
+                            told = copiedNote
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.phonePublish_youtube)) }
+                    told?.let { Text(it, color = Palette.muted, fontSize = 12.sp) }
                     OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.phoneCommon_done)) }
                 }
                 is ExportState.Failed -> {

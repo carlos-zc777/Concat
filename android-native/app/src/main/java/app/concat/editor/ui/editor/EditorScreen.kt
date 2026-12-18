@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean, Zoom, Hook, Bar, Beats, Censor, Publish }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words, Panel.Repeats, Panel.Duck, Panel.Cutout, Panel.ClearVoice)
@@ -163,6 +163,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val auto: AutoViewModel = viewModel(
         key = "$path#$session#auto",
         factory = viewModelFactory { initializer { AutoViewModel(application, path, model) } },
+    )
+    val boost: BoostViewModel = viewModel(
+        key = "$path#$session#boost",
+        factory = viewModelFactory { initializer { BoostViewModel(application, path, model) } },
     )
     val ownVoices by voices.ui.collectAsStateWithLifecycle()
     val catalogue: CatalogueViewModel = viewModel(
@@ -439,6 +443,12 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.ClearVoice -> if (view != null) selected?.let { ClearVoicePanel(it, view, auto, close) }
                                 Panel.Short -> if (view != null) ShortPanel(view, ui.position, auto, onAgents, close)
                                 Panel.Clean -> CleanPanel(auto, close)
+                                Panel.Zoom -> ZoomPanel(boost, close)
+                                Panel.Hook -> HookPanel(boost, close)
+                                Panel.Bar -> BarPanel(boost, close)
+                                Panel.Beats -> BeatsPanel(boost, close)
+                                Panel.Censor -> CensorPanel(boost, close)
+                                Panel.Publish -> PublishPanel(boost, path, onExport = { exporting = true }, onClose = close)
                                 Panel.Levels -> if (view != null) LevelsPanel(view, model, ui.measuring, close)
                                 Panel.Speech -> {
                                     LaunchedEffect(Unit) { voices.refresh() }
@@ -754,6 +764,12 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
                     a.openPanel(Panel.Repeats)
                 },
                 Tool(ConcatIcons.Maximize, stringResource(R.string.phoneShort_title), active = panel == Panel.Short, onClick = open(Panel.Short)),
+                Tool(ConcatIcons.Search, stringResource(R.string.phoneZoom_tool), active = panel == Panel.Zoom, onClick = open(Panel.Zoom)),
+                Tool(ConcatIcons.TextMark, stringResource(R.string.phoneHook_tool), active = panel == Panel.Hook, onClick = open(Panel.Hook)),
+                Tool(ConcatIcons.Minus, stringResource(R.string.phoneBar_tool), active = panel == Panel.Bar, onClick = open(Panel.Bar)),
+                Tool(ConcatIcons.Clock, stringResource(R.string.phoneBeats_tool), active = panel == Panel.Beats, onClick = open(Panel.Beats)),
+                Tool(ConcatIcons.VolumeOff, stringResource(R.string.phoneCensor_title), active = panel == Panel.Censor, onClick = open(Panel.Censor)),
+                Tool(ConcatIcons.ArrowUpRight, stringResource(R.string.phonePublish_title), active = panel == Panel.Publish, onClick = open(Panel.Publish)),
                 Tool(ConcatIcons.Music, stringResource(R.string.common_audio)) { a.setMenu(Menu.Audio) },
                 Tool(ConcatIcons.TextMark, stringResource(R.string.common_text)) { a.setMenu(Menu.Text) },
                 Tool(ConcatIcons.Sticker, stringResource(R.string.mediaPane_stickers), active = panel == Panel.Stickers, onClick = open(Panel.Stickers)),

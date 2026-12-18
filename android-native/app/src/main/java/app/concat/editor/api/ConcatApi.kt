@@ -372,9 +372,12 @@ object Commands {
     fun addClip(mediaId: String, trackId: String, start: Double, ripple: Boolean) =
         op("addClip").put("mediaId", mediaId).put("trackId", trackId).put("start", start).put("ripple", ripple)
 
-    fun addTextClip(start: Double, style: JSONObject, duration: Double? = null, trackId: String? = null) =
+    fun addTextClip(start: Double, style: JSONObject, duration: Double? = null, trackId: String? = null, offsetY: Double? = null) =
         op("addTextClip").put("trackId", trackId ?: JSONObject.NULL).put("above", true).put("start", start)
-            .put("style", style).apply { if (duration != null) put("duration", duration) }
+            .put("style", style).apply {
+                if (duration != null) put("duration", duration)
+                if (offsetY != null) put("offsetY", offsetY)
+            }
 
     /** A caption lane's look ([look] is `{style, offsetY}`), every caption on it restyled to match, words kept. */
     fun setCaptionLook(trackId: String, look: JSONObject) = op("setCaptionLook").put("trackId", trackId).put("look", look)
