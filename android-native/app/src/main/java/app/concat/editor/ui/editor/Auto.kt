@@ -275,17 +275,23 @@ class AutoViewModel(application: Application, private val path: String, private 
 
     // -- Shorts --
 
+    // Each mark lands at once where the playhead is, then moves to the pause
+    // near it when the sound has been measured: a long video takes a moment.
     fun markFrom() {
+        val now = editor.ui.value.position
+        _ui.update { ui -> ui.copy(from = now, to = ui.to?.takeIf { it > now }) }
         viewModelScope.launch {
-            val at = inPause(editor.ui.value.position)
-            _ui.update { ui -> ui.copy(from = at, to = ui.to?.takeIf { it > at }) }
+            val at = inPause(now)
+            _ui.update { ui -> if (ui.from == now && ui.to?.let { it > at } != false) ui.copy(from = at) else ui }
         }
     }
 
     fun markTo() {
+        val now = editor.ui.value.position
+        _ui.update { ui -> ui.copy(to = now, from = ui.from?.takeIf { it < now }) }
         viewModelScope.launch {
-            val at = inPause(editor.ui.value.position)
-            _ui.update { ui -> ui.copy(to = at, from = ui.from?.takeIf { it < at }) }
+            val at = inPause(now)
+            _ui.update { ui -> if (ui.to == now && ui.from?.let { it < at } != false) ui.copy(to = at) else ui }
         }
     }
 

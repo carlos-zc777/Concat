@@ -67,7 +67,7 @@ tool Aspecto; shot 2 auto-forma-1; says | tail -18 | tr '\n' ' '; echo; tap "9:1
 for _ in $(seq 1 40); do sleep 3; [ -n "$(spot 'Llenar y seguir a la persona')" ] && break; done; shot 2 auto-forma-2; tap Cerrar; sleep 2
 at() { adb shell input swipe 800 1550 "$1" 1550 600; sleep 3; }
 at 300; shot 1 auto-forma-3
-tool "Sacar Short"; shot 2 auto-sacar-1; says | tail -14 | tr '\n' ' '; echo; tap "Empieza: .*"; sleep 1; tap Cerrar; sleep 1; at 200; at 200; tool "Sacar Short"; sleep 1; tap "Termina: .*"; sleep 1; shot 1 auto-sacar-2; tap "Crear Short"
+tool "Sacar Short"; shot 2 auto-sacar-1; says | tail -14 | tr '\n' ' '; echo; tap "Empieza: .*"; sleep 1; tap Cerrar; sleep 1; at 200; at 200; tool "Sacar Short"; sleep 1; tap "Termina: .*"; sleep 4; shot 1 auto-sacar-2; tap "Crear Short"
 for _ in $(seq 1 40); do sleep 3; [ -n "$(spot 'Crear Short')" ] && break; done; shot 1 auto-sacar-3; tap Cerrar; sleep 2
 # The cover's square is drawn in the timeline, left of its start: a place, not a text.
 for _ in 1 2 3 4; do adb shell input swipe 250 1550 900 1550 300; sleep 1; done; sleep 2
