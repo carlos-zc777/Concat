@@ -15,9 +15,16 @@ FIN
 }
 cd /root/animaciones
 export NODE_OPTIONS="--require /root/animaciones/telefono.cjs"
+# En Alpine, el navegador de Remotion no corre: el Chromium del sistema.
+navegador=()
+if [ -f /etc/alpine-release ]; then
+  REMOTION_BROWSER=$(command -v chromium || command -v chromium-browser || true)
+  export REMOTION_BROWSER
+  [ -n "$REMOTION_BROWSER" ] && navegador=(--browser-executable="$REMOTION_BROWSER")
+fi
 modo=transparente; cuadro=0
 case "${1:-}" in
-  --lista) exec npx --no-install remotion compositions src/index.ts --gl=angle --timeout=120000 ;;
+  --lista) exec npx --no-install remotion compositions src/index.ts --gl=angle --timeout=120000 "${navegador[@]}" ;;
   --solida) modo=solida; shift ;;
   --cuadro) modo=cuadro; cuadro=${2:?}; shift 2 ;;
   --hoja) modo=hoja; cuadro=${2:?}; shift 2 ;;
@@ -30,7 +37,7 @@ mkdir -p out "$destino"
 case "$props" in @*) cp -f -- "${props#@}" out/props.json ;; *) printf '%s\n' "$props" > out/props.json ;; esac
 node -e 'JSON.parse(require("fs").readFileSync("out/props.json", "utf8"))' 2> /dev/null || { echo "Las props no son un JSON válido." >&2; exit 2; }
 comun=(src/index.ts "$comp")
-opciones=(--props=out/props.json --gl=angle --timeout=120000)
+opciones=(--props=out/props.json --gl=angle --timeout=120000 "${navegador[@]}")
 # Dos a la vez: más calienta el teléfono y Android puede cerrar la app por memoria.
 hilos=$(nproc); [ "$hilos" -gt 2 ] && hilos=2
 case $modo in

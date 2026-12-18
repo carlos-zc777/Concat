@@ -13,7 +13,7 @@ const timeoutInMilliseconds = 120000;
 (async () => {
   const inputProps = JSON.parse(fs.readFileSync(propsEn, "utf8"));
   const serveUrl = await bundle({ entryPoint: path.resolve("src/index.ts") });
-  const puppeteerInstance = await openBrowser("chrome", { chromiumOptions });
+  const puppeteerInstance = await openBrowser("chrome", { chromiumOptions, browserExecutable: process.env.REMOTION_BROWSER || null });
   const trabajo = fs.mkdtempSync(path.join(os.tmpdir(), "hoja-"));
   try {
     const comun = { serveUrl, puppeteerInstance, chromiumOptions, timeoutInMilliseconds };

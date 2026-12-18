@@ -26,7 +26,7 @@
 
     <application
         android:name=".ConcatApplication"
-        android:label="Corte"
+        android:label="${appName}"
         android:icon="@mipmap/ic_launcher"
         android:localeConfig="@xml/locales_config"
         android:theme="@style/Corte">

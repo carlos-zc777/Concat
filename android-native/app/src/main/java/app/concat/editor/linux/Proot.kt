@@ -20,6 +20,8 @@ internal class Proot(
     private val tmp: File,
     /** Folders the Linux sees at the very path they have outside, so a file is called the same in both. */
     private val shared: List<File>,
+    /** What every program in there is told besides. */
+    private val extra: Map<String, String> = emptyMap(),
 ) {
     /** Whether this build carries proot for this phone. */
     val present get() = File(libs, "libproot.so").canExecute()
@@ -67,6 +69,7 @@ internal class Proot(
             put("LD_LIBRARY_PATH", root.absolutePath)
             put("PROOT_TMP_DIR", tmp.absolutePath)
             put("PROOT_LOADER", File(libs, "libproot-loader.so").absolutePath)
+            putAll(extra)
             putAll(env)
         }
         return builder.start()

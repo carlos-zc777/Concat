@@ -31,10 +31,13 @@ data class Agent(
 
 object Agents {
     /** Node, from its makers and checked against their digest, for agents that are written in it: Debian's is too old for them. */
-    private const val NODE = "if ! node -e 'process.exit(+process.versions.node.split(\".\")[0]<20?1:0)' 2>/dev/null; then " +
+    private const val NODE_DEBIAN = "if ! node -e 'process.exit(+process.versions.node.split(\".\")[0]<20?1:0)' 2>/dev/null; then " +
         "cd /tmp && case \$(uname -m) in aarch64) a=arm64;; *) a=x64;; esac && u=https://nodejs.org/dist/latest-v22.x && " +
         "curl -fsSL \$u/SHASUMS256.txt | grep \"linux-\$a.tar.xz\" > node.sum && f=\$(awk '{print \$2}' node.sum) && " +
         "curl -fSL \$u/\$f -o \$f && sha256sum -c node.sum && tar -xJf \$f -C /usr/local --strip-components=1 --no-same-owner && rm -f \$f node.sum; fi"
+
+    /** On Alpine the makers' Node, built for glibc, does not run: Alpine's own, which is new enough. */
+    private const val NODE = "if [ -f /etc/alpine-release ]; then node -v >/dev/null 2>&1 || apk add --no-cache nodejs npm; else $NODE_DEBIAN; fi"
 
     // In the chat nobody is there to say yes to each tool: the ones these
     // need are allowed from the start. What holds an agent in is the Linux,
@@ -90,6 +93,12 @@ object Agents {
             talk = OPENCODE.let { Talk("$it \"\$CORTE_PEDIDO\"", "$it --session \"\$CORTE_SESION\" \"\$CORTE_PEDIDO\"", hopeless = Readers::opencodeSpent, read = Readers::opencode) },
         ),
         Agent(
+            "antigravity", "Antigravity CLI", "Google",
+            install = "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            command = "agy",
+            program = "agy",
+        ),
+        Agent(
             "grok", "Grok", "xAI",
             install = "curl -fsSL https://x.ai/cli/install.sh | bash",
             command = "grok",
@@ -112,11 +121,15 @@ object Agents {
      */
     val animations = Agent(
         "remotion", "Remotion", "remotion.dev",
-        install = "$NODE && apt-get update && apt-get install -y --no-install-recommends libnss3 libnspr4 libexpat1 libdbus-1-3 " +
+        // On Alpine, Remotion's own browser is built for glibc: Alpine's Chromium in its place (corte-anima finds it).
+        install = "$NODE && if [ -f /etc/alpine-release ]; then " +
+            "apk add --no-cache chromium nss fontconfig font-noto-emoji font-dejavu && " +
+            "for f in font-inter font-lato; do apk add --no-cache \$f || true; done; " +
+            "else apt-get update && apt-get install -y --no-install-recommends libnss3 libnspr4 libexpat1 libdbus-1-3 " +
             "libatk1.0-0 libatk-bridge2.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 " +
-            "libpango-1.0-0 libcairo2 libcups2 fontconfig fonts-inter fonts-bebas-neue fonts-lato fonts-noto-color-emoji && apt-get clean && " +
+            "libpango-1.0-0 libcairo2 libcups2 fontconfig fonts-inter fonts-bebas-neue fonts-lato fonts-noto-color-emoji && apt-get clean; fi && " +
             "cd /root/animaciones && npm install --no-fund --no-audit && " +
-            "NODE_OPTIONS='--require /root/animaciones/telefono.cjs' npx --no-install remotion browser ensure && " +
+            "{ [ -f /etc/alpine-release ] || NODE_OPTIONS='--require /root/animaciones/telefono.cjs' npx --no-install remotion browser ensure; } && " +
             "chmod +x corte-anima && ln -sf /root/animaciones/corte-anima /usr/local/bin/corte-anima",
         command = "corte-anima",
         program = "corte-anima",

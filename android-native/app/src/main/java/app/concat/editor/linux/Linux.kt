@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
+import app.concat.editor.BuildConfig
 import app.concat.editor.R
 import app.concat.editor.agent.AgentDoor
 import app.concat.editor.agent.AgentNotice
@@ -52,7 +53,7 @@ data class LinuxState(
 )
 
 /**
- * The Linux Corte carries for AI agents: a small Debian in the app's private
+ * The Linux Corte carries for AI agents: a small Debian, or Alpine in the beta, in the app's private
  * folder, downloaded when a person asks for an agent and never before. The
  * agents run in it as they would on a computer and edit through the door
  * ([AgentDoor]), so whoever gets the app gets them without a terminal app.
@@ -65,7 +66,11 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
 
     /** Where agents work: the same path in the Linux and out of it, so a file one makes the editor can import. */
     private val work = File(context.getExternalFilesDir(null) ?: context.filesDir, "IA")
-    private val proot = Proot(File(context.applicationInfo.nativeLibraryDir), root, rootfs, tmp, listOf(work))
+    // Claude Code's builds for musl use the system's ripgrep, not their own.
+    private val proot = Proot(
+        File(context.applicationInfo.nativeLibraryDir), root, rootfs, tmp, listOf(work),
+        if (ALPINE) mapOf("USE_BUILTIN_RIPGREP" to "0") else emptyMap(),
+    )
 
     private val _state = MutableStateFlow(LinuxState(possible = proot.present && arch() != null))
     val state: StateFlow<LinuxState> = _state
@@ -160,9 +165,17 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         val archive = File(root, "rootfs.tar.xz")
         try {
             say(t(R.string.phoneAgents_downloading), 0f)
-            val line = URL(IMAGES + "/meta/1.0/index-user").openStream().bufferedReader().use { it.readText() }.lineSequence()
-                .filter { it.startsWith("debian;$RELEASE;$arch;default;") }.maxOrNull()
-                ?: throw IOException("no Debian $RELEASE for $arch")
+            val lines = URL(IMAGES + "/meta/1.0/index-user").openStream().bufferedReader().use { it.readText() }.lineSequence()
+            val line = if (ALPINE) {
+                // The newest numbered release: edge changes under one's feet.
+                lines.filter { it.startsWith("alpine;") && it.split(';').getOrNull(2) == arch && it.split(';').getOrNull(3) == "default" }
+                    .filter { Regex("[0-9]+(\\.[0-9]+)*").matches(it.split(';')[1]) }
+                    .maxWithOrNull(compareBy<String>({ it.split(';')[1].split('.').map(String::toInt).let { v -> v[0] * 1000 + v.getOrElse(1) { 0 } } }, { it }))
+                    ?: throw IOException("no Alpine for $arch")
+            } else {
+                lines.filter { it.startsWith("debian;$RELEASE;$arch;default;") }.maxOrNull()
+                    ?: throw IOException("no Debian $RELEASE for $arch")
+            }
             val folder = IMAGES + line.split(';')[5].trimEnd('/')
             val digest = URL("$folder/SHA256SUMS").openStream().bufferedReader().use { it.readText() }.lineSequence()
                 .firstOrNull { it.trim().endsWith(" rootfs.tar.xz") }?.trim()?.substringBefore(' ')
@@ -179,12 +192,14 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         configure()
         say(t(R.string.phoneAgents_preparing))
         val trouble = proot.run(
-            "apt-get update && apt-get install -y --no-install-recommends $PACKAGES && apt-get clean", 30, stopped, ::detail,
+            if (ALPINE) "apk update && apk add --no-cache $ALPINE_PACKAGES"
+            else "apt-get update && apt-get install -y --no-install-recommends $PACKAGES && apt-get clean",
+            30, stopped, ::detail,
         )
         if (stopped()) return
         if (trouble != null) throw IOException(trouble)
         // Only now: one cut short begins again instead of passing for whole.
-        ready.writeText("debian $RELEASE\n")
+        ready.writeText(if (ALPINE) "alpine\n" else "debian $RELEASE\n")
     }
 
     /** What an image made for a computer needs before it runs under proot on a phone. */
@@ -431,5 +446,14 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         private const val IMAGES = "https://images.linuxcontainers.org"
         private const val RELEASE = "bookworm"
         private const val PACKAGES = "bash ca-certificates curl wget git nano less unzip xz-utils python3 tar coreutils procps"
+
+        /** The beta's Linux: Alpine, lighter, with musl in place of glibc. */
+        val ALPINE = BuildConfig.LINUX == "alpine"
+
+        // What the agents' installers expect, as Debian has it: bash, GNU tools,
+        // the C++ runtime Claude Code's musl build needs and the ripgrep it uses,
+        // and gcompat for a program made for glibc alone.
+        private const val ALPINE_PACKAGES = "bash ca-certificates curl wget git nano less unzip xz python3 tar coreutils procps " +
+            "findutils grep sed gawk util-linux libgcc libstdc++ ripgrep gcompat"
     }
 }

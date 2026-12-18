@@ -38,6 +38,16 @@ android {
     defaultConfig {
         // The shipping app's id: this replaces the Slint app on the phone.
         applicationId = "app.corte.editor"
+        // The agents' Linux: "debian", or "alpine" for the beta that tries it (-Plinux=).
+        val linux = findProperty("linux") as String? ?: "alpine"
+        buildConfigField("String", "LINUX", "\"$linux\"")
+        // The Alpine beta lives beside Corte, never over it.
+        if (linux == "alpine") {
+            applicationIdSuffix = ".beta"
+            manifestPlaceholders["appName"] = "Corte Beta"
+        } else {
+            manifestPlaceholders["appName"] = "Corte"
+        }
         minSdk = 26
         targetSdk = 35
         versionCode = corteVersionCode

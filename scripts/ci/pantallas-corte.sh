@@ -3,7 +3,7 @@
 # editor, a clip selected, home and settings. Runs after smoke-android.sh
 # --export, which leaves the project "smoke". Never fails the run.
 set -uo pipefail
-out=${1:?}; package=app.corte.editor; files=/sdcard/Android/data/$package/files
+out=${1:?}; package=app.corte.editor.beta; files=/sdcard/Android/data/$package/files
 mkdir -p "$out"
 shot() { sleep "$1"; adb exec-out screencap -p > "$out/$2.png" || true; }
 # The middle of the first thing on screen whose text or description is $1.
@@ -301,20 +301,20 @@ except Exception as error:
     print("agent in background: failed:", error)
 PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
-. scripts/ci/pantallas-fondo.sh
-. scripts/ci/pantallas-voz.sh
-. scripts/ci/pantallas-apoyo.sh
-. scripts/ci/pantallas-auto.sh
-. scripts/ci/pantallas-copia.sh
-. scripts/ci/pantallas-guion.sh
-. scripts/ci/pantallas-ritmo.sh
+: skipped in the beta . scripts/ci/pantallas-fondo.sh
+: skipped in the beta . scripts/ci/pantallas-voz.sh
+: skipped in the beta . scripts/ci/pantallas-apoyo.sh
+: skipped in the beta . scripts/ci/pantallas-auto.sh
+: skipped in the beta . scripts/ci/pantallas-copia.sh
+: skipped in the beta . scripts/ci/pantallas-guion.sh
+: skipped in the beta . scripts/ci/pantallas-ritmo.sh
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 10
 tap IA; shot 3 agentes-lista
-list="OpenCode"; [ "$api" -ge 33 ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Grok"
+list="OpenCode"; [ "$api" -ge 33 ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Antigravity CLI|Grok"
 IFS='|' read -ra wanted <<< "$list"
 for agent in "${wanted[@]}"; do
   began=$(date +%s); at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
@@ -325,7 +325,7 @@ done
 shot 1 agentes-instalados; says | tr '\n' ' '; echo
 adb shell input swipe 540 1900 540 900 400; sleep 1; tap Terminal; sleep 12; shot 1 terminal
 tap teclado; sleep 3; enter 'echo%shola'; shot 2 terminal-teclado; says | head -8
-enter 'for%sa%sin%sclaude%scodex%sgemini%sopencode%sgrok;%sdo%secho%s$a%s$(timeout%s60%s$a%s--version%s2>&1|head%s-1);%sdone'; sleep 60; shot 1 terminal-versiones; says | tail -12
+enter 'for%sa%sin%sclaude%scodex%sgemini%sopencode%sagy%sgrok;%sdo%secho%s$a%s$(timeout%s60%s$a%s--version%s2>&1|head%s-1);%sdone'; sleep 60; shot 1 terminal-versiones; says | tail -12
 enter 'clear;OPENCODE_CONFIG=/root/.corte/opencode.json%sopencode%smcp%slist'; sleep 25; shot 1 terminal-opencode; says | tail -12
 if [ "$api" -ge 33 ]; then
   enter 'clear;codex%smcp%slist'; sleep 8; shot 1 terminal-codex; says | tail -20; enter 'gemini%smcp%slist'; sleep 25; enter 'grok%smcp%sdoctor%scorte'; sleep 25; shot 1 terminal-otros; says | tail -30
@@ -341,7 +341,7 @@ tap Terminal; sleep 8; tap teclado; sleep 2; enter 'clear;corte-anima%sTitulo%sp
 for _ in $(seq 1 60); do says | grep -qE 'fin[0-9]' && break; sleep 5; done; shot 1 animaciones-hecha; says | tail -14
 enter 'clear;corte-anima%s--hoja%s8%sCorte-Escena%shoja;corte-anima%s--solida%sCorte-Escena%sescena;echo%sfin$?'
 for _ in $(seq 1 90); do says | grep -qE 'fin[0-9]' && break; sleep 5; done; shot 1 animaciones-escena; says | tail -10
-enter 'clear;du%s-sh%s/root/animaciones'; sleep 8; says | tail -3; adb shell ls -l "$files/IA"
+enter 'clear;cat%s/etc/os-release|head%s-2;du%s-sh%s/root/animaciones%s/usr%s/root'; sleep 8; says | tail -3; adb shell ls -l "$files/IA"
 KEY="$key" PROJECT="$files/Concat/smoke" OUT="$out/animacion-encima.png" python3 - <<'PY'
 import base64, json, os, urllib.request
 project = os.environ["PROJECT"]
@@ -399,6 +399,8 @@ tap 'Más opciones'; sleep 1; shot 1 chat-menu; tap 'Nueva conversación'; sleep
 # The rest have no account here: the chat says so, and leads to where one signs in.
 for agent in "${wanted[@]}"; do
   [ "$agent" = OpenCode ] && continue
+  # Only a terminal: no chat to say hola in.
+  [ "$agent" = "Antigravity CLI" ] && continue
   tap Atrás; sleep 2; go "$agent"; echo "chat of $agent:"; says | head -8
   send 'hola'; answered 24; keys_away; shot 1 "chat-${agent%% *}"; says | tail -14
   tap 'Entrar a mi cuenta'; shot 25 "cuenta-${agent%% *}"; says | head -12; tap Cerrar; sleep 3
