@@ -37,6 +37,11 @@ try:
     clips(path); ask("project_save", path=path); ask("project_close", path=path)
 except Exception as error: print("ritmo: failed:", repr(error))
 PY
+# The bar of tools is long: run along it until the one asked for shows.
+tool() {
+  for _ in 1 2 3 4 5 6 7 8; do [ -n "$(spot "$1")" ] && { tap "$1"; return; }; adb shell input swipe 950 2226 350 2226 400; sleep 1; done
+  for _ in 1 2 3 4 5 6 7 8; do adb shell input swipe 250 2226 950 2226 200; done; sleep 1; tap "$1"
+}
 # Waits while $1 is off the screen: the panel's button is hidden while it works.
 until_back() { for _ in $(seq 1 "${2:-40}"); do sleep 3; [ -n "$(spot "$1")" ] && break; done; }
 adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/ritmo"; sleep 10
