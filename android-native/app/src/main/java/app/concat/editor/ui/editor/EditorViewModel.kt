@@ -116,6 +116,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 // What it was before this visit, so a change that went wrong can be taken back.
                 withContext(Dispatchers.IO) {
                     runCatching { Copies.keep(Copies.root(getApplication<Application>()), File(path)) }
+                        .onSuccess { Log.i(TAG, if (it == null) "copy of $path: none, the same as the last" else "copy of $path: kept ${it.at}") }
                         .onFailure { Log.w(TAG, "no copy of $path", it) }
                 }
                 val view = api.open(path)

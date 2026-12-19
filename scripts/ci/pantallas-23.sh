@@ -25,6 +25,16 @@ def clips():
     for clip in every: print("seguir: clip:", {k: clip.get(k) for k in ("kind", "name", "start", "end")})
     return every
 PY
+  # The door's key, read again from Settings if the one read before is refused.
+  door() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' http://127.0.0.1:47321/mcp; }
+  if [ "$(door)" != 200 ]; then
+    echo "agent door before seguir: $(door)"
+    adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity > /dev/null; sleep 8; no_guide
+    for _ in 1 2 3 4 5; do tap Ajustes; sleep 4; [ -z "$(spot Bienvenido)" ] && break; done
+    for _ in 1 2 3 4 5 6; do adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; again=$(adb shell cat /sdcard/ui.xml | grep -oE 'text="[0-9a-f]{48}"' | head -1 | cut -d'"' -f2); [ -n "$again" ] && break; adb shell input swipe 540 1800 540 1100 400; sleep 1; done
+    [ -n "$again" ] && { [ "$again" = "$key" ] && echo "agent key: the same" || echo "agent key: changed"; key=$again; }
+    adb forward tcp:47321 tcp:47321 > /dev/null; sleep 2; echo "agent door again: $(door)"
+  fi
   KEY="$key" BASE="$files" PYTHONPATH=/tmp python3 - <<'PY'
 from puerta23 import *
 try:
