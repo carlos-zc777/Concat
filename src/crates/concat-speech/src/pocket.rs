@@ -1104,53 +1104,61 @@ impl Pocket {
         progress: &mut dyn FnMut(f32),
     ) -> Result<Vec<f32>, ReadError> {
         let pieces = self.pieces(text)?;
-        let total: usize = pieces.iter().map(|(ids, _)| ids.len()).sum::<usize>().max(1);
+        let total: usize = pieces.iter().map(|(ids, _, _)| ids.len()).sum::<usize>().max(1);
         let names = self.main_outputs()?;
-        let mut frames: Vec<f32> = Vec::new();
+        let mut samples: Vec<f32> = Vec::new();
         let mut done = 0usize;
         let mut noise = Noise::seeded();
-        for (ids, after_end) in &pieces {
+        for (ids, after_end, pause) in &pieces {
             if cancel.load(Ordering::Relaxed) {
                 return Err(ReadError::Cancelled);
             }
+            // Each piece heard on its own and its pause put after it as
+            // silence: read together, the model took a stop inside for the
+            // end and dropped what came after, and ran over the commas.
             let written = self.write(ids, *after_end, voice, &names, &mut noise, cancel)?;
-            frames.extend_from_slice(&written);
+            let mut sound = self.decode(&written, cancel)?;
+            soften_edges(&mut sound);
+            samples.extend_from_slice(&sound);
+            samples.extend(std::iter::repeat_n(0.0, (pause * SAMPLE_RATE as f32) as usize));
             done += ids.len();
             progress(done as f32 / total as f32);
         }
-        self.decode(&frames, cancel)
+        Ok(samples)
     }
 
-    /// The text in pieces of at most the bundle's tokens, each ending at a
-    /// sentence where one fits and at a clause where none does, as tokens,
-    /// with the frames each is let run past its end.
-    fn pieces(&self, text: &str) -> Result<Vec<(Vec<i64>, usize)>, String> {
+    /// The text in pieces as it is read: a sentence, or the part of one
+    /// up to a comma, each as tokens, with the frames it is let run past
+    /// its end and the seconds of silence after it.
+    fn pieces(&self, text: &str) -> Result<Vec<(Vec<i64>, usize, f32)>, String> {
         let limit = self.bundle.max_token_per_chunk.max(8);
-        let mut pieces: Vec<(Vec<i64>, usize)> = Vec::new();
-        let mut current = String::new();
-        let mut current_ids: Vec<i64> = Vec::new();
-        for sentence in clauses(text, limit, &|piece| {
-            self.words.ids(&self.prepared(piece)).map(|ids| ids.len()).unwrap_or(0)
-        }) {
-            let joined = if current.is_empty() {
-                sentence.clone()
-            } else {
-                format!("{current} {sentence}")
-            };
-            let ids = self.words.ids(&self.prepared(&joined))?;
-            if ids.len() > limit && !current.is_empty() {
-                pieces.push((std::mem::take(&mut current_ids), self.after_end(&current)));
-                current = sentence.clone();
-                current_ids = self.words.ids(&self.prepared(&sentence))?;
-            } else {
-                current = joined;
-                current_ids = ids;
+        let mut pieces: Vec<(Vec<i64>, usize, f32)> = Vec::new();
+        for (piece, pause) in spoken_pieces(text) {
+            // One too long for the model, without a comma to part it at: in runs of words that fit.
+            let mut runs: Vec<String> = Vec::new();
+            let mut run = String::new();
+            for word in piece.split_whitespace() {
+                let longer = if run.is_empty() { word.to_owned() } else { format!("{run} {word}") };
+                if !run.is_empty() && self.words.ids(&self.prepared(&longer))?.len() > limit {
+                    runs.push(std::mem::replace(&mut run, word.to_owned()));
+                } else {
+                    run = longer;
+                }
+            }
+            if !run.is_empty() {
+                runs.push(run);
+            }
+            let last = runs.len().saturating_sub(1);
+            for (at, run) in runs.into_iter().enumerate() {
+                let ids = self.words.ids(&self.prepared(&run))?;
+                if !ids.is_empty() {
+                    pieces.push((ids, self.after_end(&run), if at == last { pause } else { 0.0 }));
+                }
             }
         }
-        if !current.is_empty() {
-            pieces.push((current_ids, self.after_end(&current)));
+        if let Some(last) = pieces.last_mut() {
+            last.2 = 0.0;
         }
-        pieces.retain(|(ids, _)| !ids.is_empty());
         if pieces.is_empty() {
             return Err("nothing to say: the text is empty".into());
         }
@@ -1315,38 +1323,64 @@ impl Pocket {
     }
 }
 
-/// `text` in sentences, and a sentence longer than `limit` tokens (as
-/// `count` counts them) in its clauses: where a piece may end.
-fn clauses(text: &str, limit: usize, count: &dyn Fn(&str) -> usize) -> Vec<String> {
-    let mut out = Vec::new();
-    for sentence in split_after(text, &['.', '!', '?', '\u{2026}', '\n']) {
-        if count(&sentence) <= limit {
-            out.push(sentence);
+/// Silence after a sentence, and after a comma, in seconds.
+const SENTENCE_PAUSE: f32 = 0.38;
+const CLAUSE_PAUSE: f32 = 0.16;
+
+/// `text` in the pieces it is read in, each with the silence after it: a
+/// piece ends after a stop, a question, an exclamation, an ellipsis or a
+/// new line (a sentence's pause), or after a comma, semicolon or colon (a
+/// clause's), where a space or the end follows - so "3,5" and "1.000"
+/// stay whole. A piece of marks alone lends its pause to the one before.
+fn spoken_pieces(text: &str) -> Vec<(String, f32)> {
+    const SENTENCE: [char; 5] = ['.', '!', '?', '\u{2026}', '\n'];
+    const CLAUSE: [char; 3] = [',', ';', ':'];
+    fn pause_of(piece: &str) -> f32 {
+        // What a piece ends in, past closing quotes and brackets.
+        match piece.chars().rev().find(|c| !matches!(c, '"' | '\'' | ')' | ']' | '»' | '”' | '’')) {
+            Some(c) if SENTENCE.contains(&c) => SENTENCE_PAUSE,
+            Some(c) if CLAUSE.contains(&c) => CLAUSE_PAUSE,
+            _ => 0.0,
+        }
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out: Vec<(String, f32)> = Vec::new();
+    let mut current = String::new();
+    let close = |current: &mut String, out: &mut Vec<(String, f32)>, newline: bool| {
+        let piece = current.trim().to_owned();
+        current.clear();
+        let pause = if newline { SENTENCE_PAUSE } else { pause_of(&piece) };
+        if piece.chars().any(char::is_alphanumeric) {
+            out.push((piece, pause));
+        } else if let Some(last) = out.last_mut() {
+            last.1 = last.1.max(pause);
+        }
+    };
+    for (at, &c) in chars.iter().enumerate() {
+        if c == '\n' {
+            close(&mut current, &mut out, true);
             continue;
         }
-        out.extend(split_after(&sentence, &[',', ';', ':']));
+        current.push(c);
+        let mark = SENTENCE.contains(&c) || CLAUSE.contains(&c);
+        let followed = chars.get(at + 1).is_none_or(|next| next.is_whitespace());
+        if mark && followed {
+            close(&mut current, &mut out, false);
+        }
     }
+    close(&mut current, &mut out, false);
     out
 }
 
-/// `text` cut after each run of `marks`, trimmed, the empty pieces gone.
-fn split_after(text: &str, marks: &[char]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let mut in_marks = false;
-    for c in text.chars() {
-        let mark = marks.contains(&c);
-        if in_marks && !mark {
-            out.push(std::mem::take(&mut current));
-        }
-        in_marks = mark;
-        current.push(c);
+/// A few milliseconds faded in and out, so pieces put side by side do not click.
+fn soften_edges(sound: &mut [f32]) {
+    let fade = (SAMPLE_RATE as usize / 200).min(sound.len() / 2);
+    let length = sound.len();
+    for i in 0..fade {
+        let gain = i as f32 / fade as f32;
+        sound[i] *= gain;
+        sound[length - 1 - i] *= gain;
     }
-    out.push(current);
-    out.into_iter()
-        .map(|piece| piece.trim().to_owned())
-        .filter(|piece| !piece.is_empty())
-        .collect()
 }
 
 /// Where the model's files live under the speech models' folder.
@@ -1413,17 +1447,40 @@ mod tests {
     }
 
     #[test]
-    fn text_is_cut_at_sentences_and_long_ones_at_clauses() {
-        let words = |piece: &str| piece.split_whitespace().count();
+    fn text_is_read_in_sentences_and_clauses_each_with_its_pause() {
+        let pieces = spoken_pieces("Hola, como están, espero que bien. ¿Y tú? Todo bien");
+        let texts: Vec<&str> = pieces.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(texts, vec!["Hola,", "como están,", "espero que bien.", "¿Y tú?", "Todo bien"]);
+        let pauses: Vec<f32> = pieces.iter().map(|(_, pause)| *pause).collect();
+        assert_eq!(pauses, vec![CLAUSE_PAUSE, CLAUSE_PAUSE, SENTENCE_PAUSE, SENTENCE_PAUSE, 0.0]);
+    }
+
+    #[test]
+    fn numbers_and_runs_of_marks_stay_whole() {
+        let texts: Vec<String> = spoken_pieces("Mide 3,5 metros y cuesta 1.000 pesos... ¿Qué?! Sí.")
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect();
+        assert_eq!(texts, vec!["Mide 3,5 metros y cuesta 1.000 pesos...", "¿Qué?!", "Sí."]);
+    }
+
+    #[test]
+    fn a_new_line_ends_a_piece_and_marks_alone_are_no_piece() {
+        let pieces = spoken_pieces("Primera línea\nSegunda . .");
         assert_eq!(
-            clauses("One two. Three four!  Five?", 10, &words),
-            vec!["One two.", "Three four!", "Five?"]
+            pieces,
+            vec![("Primera línea".to_owned(), SENTENCE_PAUSE), ("Segunda .".to_owned(), SENTENCE_PAUSE)]
         );
-        assert_eq!(
-            clauses("a b c, d e f; g h", 4, &words),
-            vec!["a b c,", "d e f;", "g h"]
-        );
-        assert_eq!(split_after("Wait... what?", &['.', '?']), vec!["Wait...", "what?"]);
+        assert!(spoken_pieces("  , . ").is_empty());
+    }
+
+    #[test]
+    fn edges_are_faded() {
+        let mut sound = vec![1.0f32; 1000];
+        soften_edges(&mut sound);
+        assert_eq!(sound[0], 0.0);
+        assert_eq!(sound[999], 0.0);
+        assert_eq!(sound[500], 1.0);
     }
 
     #[test]
