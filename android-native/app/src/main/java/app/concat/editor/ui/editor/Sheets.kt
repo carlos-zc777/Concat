@@ -72,20 +72,21 @@ import app.concat.editor.ui.shortTimecode
 /** Settings, then progress and Cancel, then Share: the export from start to end. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExportSheet(model: EditorViewModel, onGo: (ExportProblem) -> Unit, onDismiss: () -> Unit) {
+fun ExportSheet(model: EditorViewModel, onGo: (ExportProblem) -> Unit, onDismiss: () -> Unit, onBoth: ((ExportChoice) -> Unit)? = null) {
     val context = LocalContext.current
     val state by model.exports.state.collectAsStateWithLifecycle()
     val editor by model.ui.collectAsStateWithLifecycle()
     var choice by remember { mutableStateOf(model.exports.lastChoice) }
+    // Also in the other shape: tall and wide out of one go.
+    var both by remember { mutableStateOf(false) }
+    fun go() = if (both && onBoth != null) onBoth(choice) else model.export(choice)
     // The progress notification needs the permission from API 33; the
     // export runs either way.
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        model.export(choice)
-    }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { go() }
     fun start() {
         val needs = Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (needs) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else model.export(choice)
+        if (needs) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else go()
     }
     val close = {
         model.exports.dismiss()
@@ -120,6 +121,13 @@ fun ExportSheet(model: EditorViewModel, onGo: (ExportProblem) -> Unit, onDismiss
                         Text(stringResource(R.string.phoneExport_estimate, sizeLabel(bytes)), color = Palette.muted, fontSize = 12.sp)
                     }
                     if (view != null) ExportProblems(remember(view, editor.bounds) { problemsOf(view, editor.bounds, editor.matched) }, onGo)
+                    if (onBoth != null && view != null) {
+                        val tall = view.height >= view.width
+                        SwitchRow(
+                            stringResource(if (tall) R.string.phoneBoth_alsoWide else R.string.phoneBoth_alsoTall), both, { both = it },
+                            note = stringResource(R.string.phoneBoth_note),
+                        )
+                    }
                     Button(onClick = ::start, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_export)) }
                 }
                 is ExportState.Running -> {

@@ -548,6 +548,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 model.scrubTo(problem.at)
             },
             onDismiss = { exporting = false },
+            onBoth = { choice -> auto.exportBoth(choice) },
         )
     }
     if (renaming && view != null) {

@@ -2,6 +2,9 @@
 
 package app.concat.editor.ui.editor
 
+import kotlinx.coroutines.flow.first
+import app.concat.editor.export.ExportState
+import app.concat.editor.export.ExportChoice
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -271,6 +274,45 @@ class AutoViewModel(application: Application, private val path: String, private 
         val (commands, nobody) = follow(path, view)
         editor.editNow { api.apply(path, Commands.batch(commands)) }
         editor.tell(if (nobody == 0) t(R.string.phoneFollow_done) else t(R.string.phoneFollow_nobody, nobody))
+    }
+
+    // -- both shapes at once --
+
+    /**
+     * The video exported as it is, then in the other shape - a tall one wide,
+     * a wide one tall - as a project of its own beside it, its picture
+     * filling the frame and following whoever is in it. Two videos in the
+     * gallery; the second project stays, to change and export again.
+     */
+    fun exportBoth(choice: ExportChoice) = work(R.string.phoneBoth_working) {
+        val view = editor.ui.value.view ?: return@work
+        val tall = view.height >= view.width
+        val (width, height) = if (tall) 1920 to 1080 else 1080 to 1920
+        val name = getApplication<Application>().getString(if (tall) R.string.phoneBoth_wideName else R.string.phoneBoth_tallName, view.name.ifBlank { "Corte" })
+        runCatching { api.save(path) }
+        val made = api.projectExtract(path, name, 0.0, view.duration)
+        try {
+            val turned = api.setVideo(made, width, height, view.rateNum, view.rateDen)
+            val (commands, _) = follow(made, turned)
+            if (commands.isNotEmpty()) api.apply(made, Commands.batch(commands))
+            editor.writeCard(made, api.get(made))
+        } finally {
+            api.close(made, save = true)
+        }
+        val exports = app.exports
+        exports.start(path, view.name.ifBlank { "Corte" }, view.width, view.height, choice).getOrThrow()
+        val first = exports.state.first { it !is ExportState.Running }
+        if (first !is ExportState.Done) return@work
+        api.open(made)
+        try {
+            exports.dismiss()
+            exports.start(made, name, width, height, choice).getOrThrow()
+            exports.state.first { it !is ExportState.Running }
+        } finally {
+            api.close(made, save = false)
+        }
+        Log.i(TAG, "both: $made")
+        editor.tell(t(R.string.phoneBoth_done))
     }
 
     // -- Shorts --

@@ -77,7 +77,7 @@ internal fun followCuts(cut: List<Pair<Double, Double>>, others: List<Clip>): Li
 }
 
 /** [follows] as editor commands. */
-internal fun followCommands(follows: List<Follow>): List<JSONObject> {
+internal fun followEdits(follows: List<Follow>): List<JSONObject> {
     val out = ArrayList<JSONObject>()
     val removed = follows.filterIsInstance<Follow.Remove>().map { it.id }
     if (removed.isNotEmpty()) out += Commands.removeClips(removed, ripple = false)
@@ -104,7 +104,7 @@ internal fun withFollowers(view: ProjectView?, lane: List<Clip>, cut: List<Pair<
     val timeline = view?.timelineId.orEmpty()
     if (others.isEmpty() || timeline.isEmpty()) return Commands.batch(ownCommands)
     return Commands.batch(
-        listOf(Commands.setTimelineLinkage(timeline, false)) + ownCommands + followCommands(followCuts(cut, others)) +
+        listOf(Commands.setTimelineLinkage(timeline, false)) + ownCommands + followEdits(followCuts(cut, others)) +
             Commands.setTimelineLinkage(timeline, true),
     )
 }
