@@ -37,6 +37,8 @@ internal fun followCuts(cut: List<Pair<Double, Double>>, others: List<Clip>): Li
     val at = others.associate { it.id to (it.start to it.end) }.toMutableMap()
     val gone = HashSet<String>()
     val trims = ArrayList<Follow>()
+    // Trimmed at the head: the engine leaves it where its kept part began, so it is always moved after.
+    val headless = HashSet<String>()
     for ((a, b) in stretches) {
         val length = b - a
         for (clip in others) {
@@ -59,6 +61,7 @@ internal fun followCuts(cut: List<Pair<Double, Double>>, others: List<Clip>): Li
                 else -> {
                     if (e - b < LEAST) gone += clip.id else {
                         trims += Follow.TrimStart(clip.id, b - s)
+                        headless += clip.id
                         at[clip.id] = a to (e - length)
                     }
                 }
@@ -71,7 +74,7 @@ internal fun followCuts(cut: List<Pair<Double, Double>>, others: List<Clip>): Li
     for (clip in others) {
         if (clip.id in gone) continue
         val start = at.getValue(clip.id).first
-        if (kotlin.math.abs(start - clip.start) > 1e-6) out += Follow.Move(clip.id, start, clip.trackId.orEmpty())
+        if (clip.id in headless || kotlin.math.abs(start - clip.start) > 1e-6) out += Follow.Move(clip.id, start, clip.trackId)
     }
     return out
 }
