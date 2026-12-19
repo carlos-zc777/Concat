@@ -501,6 +501,13 @@ impl Api {
                 session.redo();
                 view(view_of(session, None))
             }
+            Request::EditName { path, label } => {
+                let session = self.session_mut(&path)?;
+                if !session.name_step(&label) {
+                    return Err(ApiError::new(ErrorCode::Refused, "There is nothing to name"));
+                }
+                view(view_of(session, None))
+            }
             Request::MediaProbe { path } => {
                 Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?))
             }
@@ -2822,12 +2829,18 @@ fn lane_of(document: &Model, id: &str) -> Result<dm::LaneId, ApiError> {
         .ok_or_else(no_lane)
 }
 
+/// How many steps of the history a view lists each way.
+const HISTORY_SHOWN: usize = 50;
+
 fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
     let frame = session.frame();
     EditorView {
         project: document_json(&session.document()),
         can_undo: session.can_undo(),
         can_redo: session.can_redo(),
+        steps_made: session.steps_made(),
+        undo_steps: session.undo_labels(HISTORY_SHOWN),
+        redo_steps: session.redo_labels(HISTORY_SHOWN),
         settings: SettingsView {
             name: session.name().to_owned(),
             width: frame.width.get(),
@@ -4197,6 +4210,43 @@ mod tests {
         }));
         assert_eq!(refused, not_open("/never"));
         assert_eq!(refused.code, ErrorCode::NotOpen);
+    }
+
+    #[test]
+    fn a_step_takes_the_name_it_is_given_and_the_view_lists_the_steps() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Named");
+        let nothing = err(api.dispatch(Request::EditName {
+            path: path.clone(),
+            label: "Quitar silencios".to_owned(),
+        }));
+        assert_eq!(nothing.code, ErrorCode::Refused);
+        for _ in 0..2 {
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddTextClip {
+                    above: false,
+                    track_id: None,
+                    start: 0.0,
+                    style: None,
+                    duration: Some(3.0),
+                    offset_y: None,
+                }),
+            }));
+        }
+        let named = view(ok(api.dispatch(Request::EditName {
+            path: path.clone(),
+            label: "  Poner el título  ".to_owned(),
+        })));
+        assert_eq!(named.undo_steps, vec!["Poner el título", "Add title"]);
+        assert_eq!(named.steps_made, 2);
+        assert!(named.redo_steps.is_empty());
+        let undone = view(ok(api.dispatch(Request::EditUndo { path: path.clone() })));
+        assert_eq!(undone.undo_steps, vec!["Add title"]);
+        assert_eq!(undone.redo_steps, vec!["Poner el título"]);
+        assert_eq!(undone.steps_made, 2, "an undo makes no step");
+        let wire = serde_json::to_value(&undone).unwrap();
+        assert_eq!(wire["redoSteps"][0], "Poner el título");
     }
 
     #[test]

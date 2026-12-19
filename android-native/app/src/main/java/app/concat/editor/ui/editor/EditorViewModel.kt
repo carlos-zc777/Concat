@@ -232,12 +232,18 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     // -- edits --
 
-    private fun change(label: String, body: suspend () -> ProjectView?) {
+    /**
+     * Runs [body] in turn with every other edit and shows its reply. When it
+     * made a step of its own, the step takes [name] in the history: what the
+     * person asked for, not the commands that did it.
+     */
+    private fun change(label: String, name: String? = label, body: suspend () -> ProjectView?) {
         viewModelScope.launch {
             edits.withLock {
                 _ui.update { it.copy(busy = true) }
                 try {
-                    body()?.let { show(it) }
+                    val before = _ui.value.view
+                    body()?.let { show(named(before, it, name)) }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -261,11 +267,21 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /**
+     * [after], its newest step named [name] when the edit since [before]
+     * made one. A refusal to name leaves the step as the engine called it.
+     */
+    private suspend fun named(before: ProjectView?, after: ProjectView, name: String?): ProjectView {
+        if (!madeStep(before, after) || name.isNullOrBlank()) return after
+        return runCatching { api.nameStep(path, name) }.getOrNull()?.copy(createdId = after.createdId) ?: after
+    }
+
     /** [edit], waited for: the project after it. What goes wrong is thrown. */
-    suspend fun editNow(body: suspend () -> ProjectView?): ProjectView? = edits.withLock {
+    suspend fun editNow(name: String? = null, body: suspend () -> ProjectView?): ProjectView? = edits.withLock {
         _ui.update { it.copy(busy = true) }
         try {
-            body()?.also { show(it) }
+            val before = _ui.value.view
+            body()?.let { named(before, it, name) }?.also { show(it) }
         } finally {
             _ui.update { it.copy(busy = false) }
         }
@@ -288,7 +304,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * aloud): run in turn with every other edit, its reply shown and the
      * preview refreshed, as [change] does.
      */
-    fun edit(label: String, body: suspend () -> ProjectView?) = change(label, body)
+    fun edit(label: String, body: suspend () -> ProjectView?) = change(label, label, body)
 
     /**
      * A clip dragged to [start] on [target]: `moveClips`, or onto a new lane
@@ -422,8 +438,22 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.common_remove)) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
-    fun undo() = change(t(R.string.studio_undo)) { api.undo(path) }
-    fun redo() = change(t(R.string.studio_redo)) { api.redo(path) }
+    fun undo() = change(t(R.string.studio_undo), name = null) { api.undo(path) }
+    fun redo() = change(t(R.string.studio_redo), name = null) { api.redo(path) }
+
+    /** The project as it was before the [count] latest steps: one undo each, shown once. */
+    fun undoSteps(count: Int) = change(t(R.string.studio_undo), name = null) {
+        var last: ProjectView? = null
+        repeat(count.coerceAtLeast(0)) { last = api.undo(path) }
+        last
+    }
+
+    /** The [count] next undone steps made again. */
+    fun redoSteps(count: Int) = change(t(R.string.studio_redo), name = null) {
+        var last: ProjectView? = null
+        repeat(count.coerceAtLeast(0)) { last = api.redo(path) }
+        last
+    }
 
     fun split() {
         val clip = selectedClip() ?: return
@@ -1245,3 +1275,6 @@ private val AGENT_READS = setOf(
     "shapes.list", "clips.bounds", "catalogue.list", "template.list", "project.save",
     "fillers.find", "pauses.find", "sound.around", "cutout.find", "cutout.cancel", "clips.measure", "voice.clean", "picture.follow", "cover.find", "task.cancel", "voices.list", "speech.speak",
 )
+
+/** Whether the edit from [before] to [after] made a step of its own (a join or an undo makes none). */
+internal fun madeStep(before: ProjectView?, after: ProjectView): Boolean = after.stepsMade > (before?.stepsMade ?: 0L)

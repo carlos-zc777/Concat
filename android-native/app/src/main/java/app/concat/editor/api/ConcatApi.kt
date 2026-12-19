@@ -144,6 +144,8 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun close(path: String, save: Boolean) = request(method("project.close").put("path", path).put("save", save))
     suspend fun undo(path: String) = view(method("edit.undo").put("path", path))
     suspend fun redo(path: String) = view(method("edit.redo").put("path", path))
+    /** Names the newest step undo would take back ("Quitar silencios"). */
+    suspend fun nameStep(path: String, label: String) = view(method("edit.name").put("path", path).put("label", label))
     suspend fun import(path: String, file: String) = view(method("media.import").put("path", path).put("file", file))
 
     suspend fun apply(path: String, command: JSONObject) =

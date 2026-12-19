@@ -295,6 +295,13 @@ pub fn catalogue() -> Vec<Tool> {
             "edit.redo",
             Summary,
         ),
+        method(
+            "edit_name",
+            "Name the last edit",
+            "Gives the newest undoable edit a name the person reads in the app's history, such as \"Quitar silencios\" for a batch that cut the pauses. Refused when there is nothing to undo.",
+            "edit.name",
+            Summary,
+        ),
         command(
             "clip_add",
             "Place a clip",
@@ -1213,6 +1220,10 @@ mod tests {
             ),
             ("edit_undo", json!({ "path": "/tmp/Cut" })),
             ("edit_redo", json!({ "path": "/tmp/Cut" })),
+            (
+                "edit_name",
+                json!({ "path": "/tmp/Cut", "label": "Quitar silencios" }),
+            ),
             (
                 "clip_add",
                 json!({ "path": "/tmp/Cut", "mediaId": "m1", "trackId": "t1", "start": 2.5 }),

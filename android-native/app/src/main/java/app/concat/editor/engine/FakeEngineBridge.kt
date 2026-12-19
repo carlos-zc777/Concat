@@ -105,6 +105,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         "edit.apply" -> session(request).let { session -> edit(session) { applyCommand(session, request.getJSONObject("command")) } }
         "edit.undo" -> session(request).let { step(it, it.undo, it.redo) }
         "edit.redo" -> session(request).let { step(it, it.redo, it.undo) }
+        "edit.name" -> session(request).viewOut()
         "media.import" -> session(request).let { session -> edit(session) { import(session, request.getString("file")) } }
         "export.run" -> export(request)
         "export.cancel" -> JSONObject().also { cancelled += request.getString("job") }

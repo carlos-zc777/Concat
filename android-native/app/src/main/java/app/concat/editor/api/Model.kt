@@ -161,6 +161,12 @@ data class ProjectView(
     val timelineId: String = "",
     /** The cover as the document holds it (`{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`), or none. */
     val cover: JSONObject? = null,
+    /** How many steps of their own the history has made: a change that raises it made one. */
+    val stepsMade: Long = 0,
+    /** What undo would take back, the latest first: each step's name. */
+    val undoSteps: List<String> = emptyList(),
+    /** What redo would make again, the next first. */
+    val redoSteps: List<String> = emptyList(),
 ) {
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
     val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
@@ -194,6 +200,9 @@ data class ProjectView(
                 cover = project.optJSONObject("cover"),
                 canUndo = json.optBoolean("canUndo"),
                 canRedo = json.optBoolean("canRedo"),
+                stepsMade = json.optLong("stepsMade"),
+                undoSteps = json.optJSONArray("undoSteps").strings(),
+                redoSteps = json.optJSONArray("redoSteps").strings(),
                 media = (project.optJSONArray("media") ?: JSONArray()).objects().map {
                     MediaItem(
                         id = it.optString("id"),
@@ -478,3 +487,6 @@ fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJ
 
 /** A sound pointed at by hand (`sound.around`), in seconds into its clip's own sound; [clean] when it dips on both sides. */
 data class SoundAt(val start: Double, val end: Double, val clean: Boolean)
+
+/** A JSON list of words as a list; none is empty. */
+internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { optString(it) }

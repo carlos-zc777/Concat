@@ -270,9 +270,9 @@ class AutoViewModel(application: Application, private val path: String, private 
     fun reframe(width: Int, height: Int) = work(R.string.phoneFollow_working) {
         val before = editor.ui.value.view ?: return@work
         val view = if (before.width == width && before.height == height) before
-        else editor.editNow { api.setVideo(path, width, height, before.rateNum, before.rateDen) } ?: return@work
+        else editor.editNow(t(R.string.phoneFollow_do)) { api.setVideo(path, width, height, before.rateNum, before.rateDen) } ?: return@work
         val (commands, nobody) = follow(path, view)
-        editor.editNow { api.apply(path, Commands.batch(commands)) }
+        editor.editNow(t(R.string.phoneFollow_do)) { api.apply(path, Commands.batch(commands)) }
         editor.tell(if (nobody == 0) t(R.string.phoneFollow_done) else t(R.string.phoneFollow_nobody, nobody))
     }
 
@@ -416,12 +416,12 @@ class AutoViewModel(application: Application, private val path: String, private 
             api.projectCover(path, it.absolutePath, view.width, view.height)
         }
         if (title.isBlank()) {
-            if (plain != null) editor.editNow { api.apply(path, Commands.setCover(picture = plain.absolutePath)) }
+            if (plain != null) editor.editNow(t(R.string.phoneCover_title)) { api.apply(path, Commands.setCover(picture = plain.absolutePath)) }
             return@work
         }
         val made = withContext(Dispatchers.IO) { CoverArt.write(picture, title, app.mediaDir) }
         Log.i(TAG, "cover: titled")
-        editor.editNow { api.apply(path, Commands.setCover(picture = made.absolutePath)) }
+        editor.editNow(t(R.string.phoneCover_title)) { api.apply(path, Commands.setCover(picture = made.absolutePath)) }
     }
 
     /** The cover as a picture in the phone's gallery, to upload beside the video. */
@@ -472,11 +472,11 @@ class AutoViewModel(application: Application, private val path: String, private 
         }
 
         val fps = editor.ui.value.view?.fps ?: return@work
-        suspend fun cut(cuts: List<Pair<Clip, List<Pause>>>, @StringRes said: Int, @StringRes none: Int): String {
+        suspend fun cut(cuts: List<Pair<Clip, List<Pause>>>, @StringRes said: Int, @StringRes none: Int, step: CleanStep): String {
             val real = cuts.filter { it.second.isNotEmpty() }
             if (real.isEmpty()) return t(none)
             val seconds = real.sumOf { (_, pauses) -> pauses.sumOf { it.length } }
-            editor.editNow { api.apply(path, lane().command(real, editor.ui.value.view)) }
+            editor.editNow(t(step.label)) { api.apply(path, lane().command(real, editor.ui.value.view)) }
             return t(said, real.sumOf { it.second.size }, "%.1f".format(seconds))
         }
 
@@ -489,18 +489,18 @@ class AutoViewModel(application: Application, private val path: String, private 
             val (fillers, words) = heardOf(event)
             val stretches = fillers.filter { !it.maybe && it.clean }.map { it.start to it.end } +
                 repeatsOf(words).filter { it.sure }.map { words[it.first].start to words[it.again].start }
-            cut(heard.cuts(stretches, fps).map { (clip, pauses) -> clip to mergeCuts(pauses, fps) }, R.string.phoneClean_fillersDone, R.string.phoneClean_fillersNone)
+            cut(heard.cuts(stretches, fps).map { (clip, pauses) -> clip to mergeCuts(pauses, fps) }, R.string.phoneClean_fillersDone, R.string.phoneClean_fillersNone, CleanStep.Fillers)
         }
         step(CleanStep.Pauses) {
             val heard = lane()
             if (heard.clips.isEmpty()) return@step t(R.string.phoneCaptions_noSound)
             val found = finder.hear(heard.clips) { done -> _ui.update { it.copy(working = Working(CleanStep.Pauses.label, fraction = done)) } }
-            cut(heard.clips.map { it to pausesOf(found.speech[it.id].orEmpty(), it, fps, 0.5) }, R.string.phoneClean_pausesDone, R.string.phoneClean_pausesNone)
+            cut(heard.clips.map { it to pausesOf(found.speech[it.id].orEmpty(), it, fps, 0.5) }, R.string.phoneClean_pausesDone, R.string.phoneClean_pausesNone, CleanStep.Pauses)
         }
         step(CleanStep.Voice) {
             val clips = lane().clips
             if (clips.isEmpty()) return@step t(R.string.phoneCaptions_noSound)
-            editor.editNow { api.apply(path, Commands.batch(clips.map { Commands.setClipVoice(it.id, NOISE_NATURAL) })) }
+            editor.editNow(t(CleanStep.Voice.label)) { api.apply(path, Commands.batch(clips.map { Commands.setClipVoice(it.id, NOISE_NATURAL) })) }
             t(R.string.phoneClean_voiceDone)
         }
         step(CleanStep.Levels) {
@@ -509,14 +509,14 @@ class AutoViewModel(application: Application, private val path: String, private 
             val volumes = measurer.measure(voices = heard.map { it.id }.filter { it !in music }, music = music.toList()).volumes
             if (volumes.isEmpty()) return@step t(R.string.phoneCaptions_noSound)
             editor.matched(volumes)
-            editor.editNow { api.apply(path, Commands.batch(volumes.map { (id, volume) -> Commands.updateClip(id, JSONObject().put("volume", volume)) })) }
+            editor.editNow(t(CleanStep.Levels.label)) { api.apply(path, Commands.batch(volumes.map { (id, volume) -> Commands.updateClip(id, JSONObject().put("volume", volume)) })) }
             t(R.string.phoneLevels_done, volumes.size)
         }
         step(CleanStep.Colour) {
             val view = editor.ui.value.view ?: return@step t(R.string.phoneColour_fine)
             val looks = measurer.measure(colour = filmed(view).map { it.id }).looks.filterValues { it.isNotEmpty() }
             if (looks.isEmpty()) return@step t(R.string.phoneColour_fine)
-            editor.editNow { api.apply(path, Commands.batch(colourCommands(editor.ui.value.view ?: view, looks))) }
+            editor.editNow(t(CleanStep.Colour.label)) { api.apply(path, Commands.batch(colourCommands(editor.ui.value.view ?: view, looks))) }
             t(R.string.phoneColour_done, looks.size)
         }
         Log.i(TAG, "clean: $report")

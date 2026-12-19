@@ -142,6 +142,16 @@ pub enum Request {
         /// The project folder.
         path: String,
     },
+    /// Names the newest step undo would take back, so the history reads
+    /// as the person asked for it ("Quitar silencios") and not as the
+    /// commands that made it.
+    #[serde(rename = "edit.name")]
+    EditName {
+        /// The project folder.
+        path: String,
+        /// The step's new name.
+        label: String,
+    },
 
     /// Reports what is inside a media file without touching any project.
     #[serde(rename = "media.probe")]
@@ -764,6 +774,16 @@ pub struct EditorView {
     pub can_undo: bool,
     /// Whether there is something to redo.
     pub can_redo: bool,
+    /// How many steps of their own the history has recorded since the
+    /// project opened: a change that raises it made a step that
+    /// `edit.name` can name.
+    pub steps_made: u64,
+    /// What undo would take back, the latest first (at most 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undo_steps: Vec<String>,
+    /// What redo would make again, the next first (at most 50).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redo_steps: Vec<String>,
     /// The project's name and the frame of the timeline showing.
     pub settings: SettingsView,
     /// The id a creating command minted, if any.

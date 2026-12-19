@@ -297,6 +297,9 @@ pub struct History<S: Schema, C, Sel, K = ()> {
     /// Whether the newest step may still be joined: nothing has been
     /// undone or redone since it was recorded.
     open: bool,
+    /// How many steps of their own have ever been recorded: joins and
+    /// undos leave it, so a caller tells whether its change made a step.
+    made: u64,
 }
 
 impl<S: Schema, C, Sel: Clone, K: PartialEq> History<S, C, Sel, K> {
@@ -309,6 +312,7 @@ impl<S: Schema, C, Sel: Clone, K: PartialEq> History<S, C, Sel, K> {
             budget,
             bytes: 0,
             open: false,
+            made: 0,
         }
     }
 
@@ -345,6 +349,28 @@ impl<S: Schema, C, Sel: Clone, K: PartialEq> History<S, C, Sel, K> {
     /// The step that [`redo`](History::redo) would make again.
     pub fn next_redo(&self) -> Option<&Step<S, C, Sel, K>> {
         self.steps.get(self.cursor)
+    }
+
+    /// How many steps of their own have been recorded so far. A change
+    /// that joined the step before, or made none, leaves it as it was.
+    pub fn made(&self) -> u64 {
+        self.made
+    }
+
+    /// Gives the newest step that can be taken back a name of its own, as
+    /// the person who asked for it would say it. `false` when there is no
+    /// such step.
+    pub fn rename_newest(&mut self, label: impl Into<String>) -> bool {
+        let Some(at) = self.cursor.checked_sub(1) else {
+            return false;
+        };
+        match self.steps.get_mut(at) {
+            Some(step) => {
+                step.label = label.into();
+                true
+            }
+            None => false,
+        }
     }
 
     /// The steps that can be taken back, the latest first.
@@ -454,6 +480,7 @@ impl<S: Schema, C, Sel: Clone, K: PartialEq> History<S, C, Sel, K> {
             return Ok(Recorded::Joined);
         }
 
+        self.made += 1;
         self.push(Step {
             before,
             after,

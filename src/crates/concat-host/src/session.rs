@@ -291,6 +291,30 @@ impl Session {
         self.history.next_redo().map(|step| step.label())
     }
 
+    /// How many steps of their own the history has recorded: see
+    /// [`History::made`].
+    pub fn steps_made(&self) -> u64 {
+        self.history.made()
+    }
+
+    /// Names the newest step undo would take back. `false` when there is
+    /// nothing to undo.
+    pub fn name_step(&mut self, label: &str) -> bool {
+        let label = label.trim();
+        !label.is_empty() && self.history.rename_newest(label)
+    }
+
+    /// What undo would take back, step by step, the latest first: at most
+    /// `limit` of them.
+    pub fn undo_labels(&self, limit: usize) -> Vec<String> {
+        self.history.undo_steps().take(limit).map(|step| step.label().to_owned()).collect()
+    }
+
+    /// What redo would make again, the next first: at most `limit`.
+    pub fn redo_labels(&self, limit: usize) -> Vec<String> {
+        self.history.redo_steps().take(limit).map(|step| step.label().to_owned()).collect()
+    }
+
     /// Tells the session what is selected, so that the next step keeps it
     /// and undo gives it back.
     pub fn set_selection(&mut self, items: Selection) {

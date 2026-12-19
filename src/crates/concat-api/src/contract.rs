@@ -73,6 +73,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "edit.apply"
         | "edit.undo"
         | "edit.redo"
+        | "edit.name"
         | "media.import"
         | "template.instantiate"
         | "captions.place"

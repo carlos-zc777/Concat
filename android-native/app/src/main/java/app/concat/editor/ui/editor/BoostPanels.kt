@@ -163,7 +163,7 @@ class BoostViewModel(application: Application, private val path: String, private
                 keysOn(clip, curve).map { (at, times) -> Commands.setClipKey(clip.id, "scale", at, clip.scale * times, ease) }
         }
         if (commands.isEmpty()) return@work t(R.string.phoneEditor_selectClipFirst)
-        editor.editNow { api.apply(path, Commands.batch(commands)) }
+        editor.editNow(t(R.string.phoneZoom_title)) { api.apply(path, Commands.batch(commands)) }
         Log.i(TAG, "zoom: $style over ${phrases.size} phrases")
         t(R.string.phoneZoom_done, phrases.size)
     }
@@ -172,7 +172,7 @@ class BoostViewModel(application: Application, private val path: String, private
         val view = editor.ui.value.view ?: return@work null
         val clips = mainPictures(view).filter { it.keys["scale"]?.isNotEmpty() == true }
         if (clips.isEmpty()) return@work t(R.string.phoneZoom_removed)
-        editor.editNow { api.apply(path, Commands.batch(clips.map { Commands.clearClipKeys(it.id, "scale") })) }
+        editor.editNow(t(R.string.phoneZoom_off)) { api.apply(path, Commands.batch(clips.map { Commands.clearClipKeys(it.id, "scale") })) }
         t(R.string.phoneZoom_removed)
     }
 
@@ -190,7 +190,7 @@ class BoostViewModel(application: Application, private val path: String, private
         val tall = view.height >= view.width
         val style = Commands.textStyle(text.trim(), if (tall) 0.042 else 0.065, "#FFFFFF", fontWeight = 800.0)
             .put("background", "#000000D9").put("backgroundRadius", 0.02).put("shadow", false).put("maxWidth", 0.86)
-        editor.editNow {
+        editor.editNow(t(R.string.phoneHook_title)) {
             val added = api.apply(path, Commands.addTextClip(0.0, style, duration = seconds, offsetY = if (tall) -0.27 else -0.3))
             val id = added.createdId ?: return@editNow added
             api.apply(path, Commands.updateClip(id, JSONObject().put("motion", JSONObject().put("in", JSONObject().put("kind", "pop").put("seconds", 0.4)))))
@@ -213,7 +213,7 @@ class BoostViewModel(application: Application, private val path: String, private
         val tall = view.height >= view.width
         val pop = JSONObject().put("motion", JSONObject().put("in", JSONObject().put("kind", "pop").put("seconds", 0.25)))
         val before = view.clips.map { it.id }.toSet()
-        editor.editNow {
+        editor.editNow(t(R.string.phoneEmoji_title)) {
             // All of them in one step, then their pop in another: a batch cannot name what it makes.
             val added = api.apply(path, Commands.batch(picks.map { (word, emoji) ->
                 val style = Commands.textStyle(emoji, if (tall) 0.09 else 0.13, "#FFFFFF").put("shadow", false)
@@ -238,7 +238,7 @@ class BoostViewModel(application: Application, private val path: String, private
         val thick = 0.012
         val style = JSONObject().put("kind", "square").put("width", view.width.toDouble() / view.height.coerceAtLeast(1))
             .put("height", thick).put("cornerRadius", 0.0).put("fill", colour)
-        editor.editNow {
+        editor.editNow(t(R.string.phoneBar_title)) {
             if (old.isNotEmpty()) api.apply(path, Commands.removeClips(old, ripple = false))
             val added = api.apply(path, Commands.addShapeClip(0.0, style, name, duration = length))
             val id = added.createdId ?: return@editNow added
@@ -260,7 +260,7 @@ class BoostViewModel(application: Application, private val path: String, private
     fun removeBar() = work(R.string.phoneBar_title) {
         val view = editor.ui.value.view ?: return@work null
         val old = view.clips.filter { it.kind == ClipKind.Shape && it.name == t(R.string.phoneBar_title) }.map { it.id }
-        if (old.isNotEmpty()) editor.editNow { api.apply(path, Commands.removeClips(old, ripple = false)) }
+        if (old.isNotEmpty()) editor.editNow(t(R.string.phoneBar_title)) { api.apply(path, Commands.removeClips(old, ripple = false)) }
         t(R.string.phoneBar_removed)
     }
 
@@ -290,7 +290,7 @@ class BoostViewModel(application: Application, private val path: String, private
             if (whole == null) clip.duration else ((whole - clip.sourceStart) / clipSpeed).coerceAtLeast(clip.duration)
         }
         if (trims.isEmpty()) return@work t(R.string.phoneBeats_already)
-        editor.editNow { api.apply(path, Commands.batch(trims.map { (id, change) -> Commands.trimClip(id, "end", change, ripple = true) })) }
+        editor.editNow(t(R.string.phoneBeats_title)) { api.apply(path, Commands.batch(trims.map { (id, change) -> Commands.trimClip(id, "end", change, ripple = true) })) }
         Log.i(TAG, "beats: ${beats.size} at ${bpm.toInt()} bpm, ${trims.size} trims")
         t(R.string.phoneBeats_done, trims.size, bpm.toInt())
     }
@@ -308,7 +308,7 @@ class BoostViewModel(application: Application, private val path: String, private
             silenceKeys(clip, stretches, clip.volume).map { (at, volume) -> Commands.setClipKey(clip.id, "volume", at, volume, EVEN) }
         }
         if (commands.isEmpty()) return@work t(R.string.phoneCaptions_noSound)
-        editor.editNow { api.apply(path, Commands.batch(commands)) }
+        editor.editNow(t(R.string.phoneCensor_title)) { api.apply(path, Commands.batch(commands)) }
         if (beep) {
             val length = stretches.maxOf { it.second } + 0.1
             val file = File(app.mediaDir, "${t(R.string.phoneCensor_beepName)} ${System.currentTimeMillis()}.wav")

@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean, Zoom, Hook, Emoji, Bar, Beats, Censor, Publish }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean, Zoom, Hook, Emoji, Bar, Beats, Censor, Publish, History }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words, Panel.Repeats, Panel.Duck, Panel.Cutout, Panel.ClearVoice)
@@ -350,6 +350,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onPlay = model::togglePlay,
                 onUndo = model::undo,
                 onRedo = model::redo,
+                onHistory = { panel = if (panel == Panel.History) null else Panel.History },
                 onKeyframe = model::toggleKeyframe,
                 onFullscreen = { fullscreen = !fullscreen },
             )
@@ -448,6 +449,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Zoom -> ZoomPanel(boost, close)
                                 Panel.Hook -> HookPanel(boost, close)
                                 Panel.Emoji -> EmojiPanel(boost, close)
+                                Panel.History -> HistoryPanel(view, model, close)
                                 Panel.Bar -> BarPanel(boost, close)
                                 Panel.Beats -> BeatsPanel(boost, close)
                                 Panel.Censor -> CensorPanel(boost, close)
@@ -640,6 +642,7 @@ private fun Transport(
     onPlay: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onHistory: () -> Unit,
     onKeyframe: () -> Unit,
     onFullscreen: () -> Unit,
 ) {
@@ -650,6 +653,7 @@ private fun Transport(
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             IconAction(ConcatIcons.Undo, stringResource(R.string.studio_undo), onUndo, enabled = canUndo, size = 20.dp, box = 38.dp)
             IconAction(ConcatIcons.Redo, stringResource(R.string.studio_redo), onRedo, enabled = canRedo, size = 20.dp, box = 38.dp)
+            IconAction(ConcatIcons.Clock, stringResource(R.string.phoneHistory_title), onHistory, enabled = canUndo || canRedo, size = 18.dp, box = 34.dp)
             if (keyframe != null) {
                 IconAction(
                     if (keyframe) ConcatIcons.KeyframeFilled else ConcatIcons.Keyframe,
