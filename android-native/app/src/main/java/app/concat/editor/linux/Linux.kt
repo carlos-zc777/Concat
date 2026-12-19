@@ -192,7 +192,7 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         configure()
         say(t(R.string.phoneAgents_preparing))
         val trouble = proot.run(
-            if (ALPINE) "apk update && apk add --force-no-chroot --no-cache $ALPINE_PACKAGES"
+            if (ALPINE) "apk update && apk add --no-scripts --no-cache $ALPINE_PACKAGES && { update-ca-certificates >/dev/null 2>&1 || true; } && command -v bash curl git python3"
             else "apt-get update && apt-get install -y --no-install-recommends $PACKAGES && apt-get clean",
             30, stopped, ::detail,
         )
@@ -218,8 +218,9 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         // apt may not become the user it downloads as.
         write("etc/apt/apt.conf.d/99corte", "APT::Sandbox::User \"root\";\n")
         write("etc/profile.d/corte.sh", "export PATH=${Proot.PATH}\n")
-        // apk runs a package's scripts shut away in a namespace, which proot cannot make: there, in the open.
-        if (ALPINE) write("etc/apk/config", "force-no-chroot\n")
+        // apk cannot start a package's scripts under proot ("fork: Function not
+        // implemented"): none run, and the one that matters, the certificates', is run by hand.
+        if (ALPINE) write("etc/apk/config", "no-scripts\n")
         for (path in listOf("var/lib/apt/lists/partial", "var/cache/apt/archives/partial", "var/lib/dpkg/updates", "var/log", "run/lock", "tmp", "root/.local/bin")) {
             File(rootfs, path).mkdirs()
         }
