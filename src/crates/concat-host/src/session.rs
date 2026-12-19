@@ -307,12 +307,20 @@ impl Session {
     /// What undo would take back, step by step, the latest first: at most
     /// `limit` of them.
     pub fn undo_labels(&self, limit: usize) -> Vec<String> {
-        self.history.undo_steps().take(limit).map(|step| step.label().to_owned()).collect()
+        self.history
+            .undo_steps()
+            .take(limit)
+            .map(|step| step.label().to_owned())
+            .collect()
     }
 
     /// What redo would make again, the next first: at most `limit`.
     pub fn redo_labels(&self, limit: usize) -> Vec<String> {
-        self.history.redo_steps().take(limit).map(|step| step.label().to_owned()).collect()
+        self.history
+            .redo_steps()
+            .take(limit)
+            .map(|step| step.label().to_owned())
+            .collect()
     }
 
     /// Tells the session what is selected, so that the next step keeps it

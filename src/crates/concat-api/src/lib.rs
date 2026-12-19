@@ -504,7 +504,10 @@ impl Api {
             Request::EditName { path, label } => {
                 let session = self.session_mut(&path)?;
                 if !session.name_step(&label) {
-                    return Err(ApiError::new(ErrorCode::Refused, "There is nothing to name"));
+                    return Err(ApiError::new(
+                        ErrorCode::Refused,
+                        "There is nothing to name",
+                    ));
                 }
                 view(view_of(session, None))
             }
@@ -3990,7 +3993,9 @@ mod tests {
         assert_eq!(caption.content, "one two tree four");
         let times: Vec<(f64, u32)> = caption.words.iter().map(|w| (w.start, w.from)).collect();
         assert_eq!(times, [(0.0, 0), (0.625, 4), (1.125, 8), (1.875, 13)]);
-        assert!(caption.word_looks.is_none(), "classic has none");
+        let looks = caption.word_looks.as_ref().expect("classic marks its keywords");
+        assert!(looks.keyword.color.is_some(), "a keyword stands out");
+        assert!(looks.spoken.color.is_none(), "and nothing else does");
         assert!(caption.stroke_width > 0.0, "classic is outlined");
 
         let layouts = [
@@ -4046,7 +4051,7 @@ mod tests {
         assert_eq!(styles[1]["name"], "Highlight");
         assert_eq!(styles[1]["nameKey"], "captionStyle.highlight");
         assert_eq!(styles[1]["look"]["wordLooks"]["spoken"]["color"], "#ffd60a");
-        assert!(styles[0]["look"].get("wordLooks").is_none());
+        assert_eq!(styles[0]["look"]["wordLooks"]["keyword"]["color"], "#ffd60a");
         assert_eq!(styles[3]["look"]["wordLooks"]["motion"]["kind"], "pop");
         assert_eq!(styles[3]["layout"]["wordsPerLine"], 3);
         assert_eq!(styles[3]["motion"], "pop");
