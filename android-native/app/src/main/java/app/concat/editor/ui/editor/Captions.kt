@@ -5,6 +5,7 @@ package app.concat.editor.ui.editor
 
 import android.app.Application
 import android.graphics.BitmapFactory
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -71,6 +72,7 @@ import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.ui.Palette
+import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.timecode
@@ -126,6 +128,11 @@ data class CaptionsUi(
     val fraction: Float = 0f,
     val segments: List<CaptionSegment> = emptyList(),
     val error: String? = null,
+    /** The clip the segments' times run from, when it is not [clipId]: the first of a lane heard whole. */
+    val heardIn: String? = null,
+    /** Where [heardIn] starts on the timeline and how fast it plays, to show each line's time. */
+    val origin: Double = 0.0,
+    val speed: Double = 1.0,
 )
 
 /**
@@ -139,6 +146,10 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     private val _ui = MutableStateFlow(CaptionsUi())
     val ui: StateFlow<CaptionsUi> = _ui
     private val tracker = JobTracker("captions", ::handle)
+
+    /** A lane cut into pieces is heard whole, as Muletillas hears it. */
+    private val hearing = Waiter(api, "fillers", viewModelScope)
+    private var laneJob: kotlinx.coroutines.Job? = null
 
     init {
         viewModelScope.launch { api.rawEvents.collect { tracker.offer(it) } }
@@ -160,6 +171,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
                         step = if (segments.isEmpty()) CaptionsStep.Setup else CaptionsStep.Review,
                         segments = segments,
                         error = if (segments.isEmpty()) t(R.string.phoneCaptions_nothingSaid) else null,
+                        heardIn = null, origin = clipStart(it.clipId), speed = clipSpeed(it.clipId),
                     )
                 }
             }
@@ -179,10 +191,26 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
     fun dismissError() = _ui.update { it.copy(error = null) }
 
-    fun transcribe() {
+    /** The clips of the project last seen, to find a clip's lane and where it is. */
+    private var clips: List<app.concat.editor.api.Clip> = emptyList()
+    private fun clipStart(id: String?) = clips.firstOrNull { it.id == id }?.start ?: 0.0
+    private fun clipSpeed(id: String?) = clips.firstOrNull { it.id == id }?.speed ?: 1.0
+
+    /**
+     * Hears the chosen clip's lane. One piece: that clip, in any language,
+     * as always. Several (a video cleaned of pauses or fillers): every piece
+     * one after another as one sound, so the captions run from beginning to
+     * end and each line is heard with the words around it.
+     */
+    fun transcribe(view: app.concat.editor.api.ProjectView?) {
         val now = _ui.value
         val clip = now.clipId ?: return
         val model = now.model ?: return
+        clips = view?.clips.orEmpty()
+        val lane = laneOf(clips.firstOrNull { it.id == clip }, clips).let { found -> Lane(found.clips.filter { !it.muted }) }
+        val phone = getApplication<Application>().resources.configuration.locales[0].language
+        val language = (now.language ?: phone).takeIf { it == "es" || it == "en" }
+        if (lane.clips.size > 1 && language != null) return transcribeLane(lane, model, language)
         _ui.update { it.copy(step = CaptionsStep.Hearing, stage = "starting", fraction = 0f, error = null) }
         tracker.expect()
         viewModelScope.launch {
@@ -197,7 +225,51 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         }
     }
 
+    private fun transcribeLane(lane: Lane, model: String, language: String) {
+        val first = lane.clips.first()
+        _ui.update { it.copy(step = CaptionsStep.Hearing, stage = "starting", fraction = 0f, error = null) }
+        laneJob = viewModelScope.launch {
+            try {
+                val event = hearing.run({ event -> _ui.update { it.copy(stage = "transcribing", fraction = event.optDouble("fraction", 0.0).toFloat()) } }) {
+                    api.fillersFind(path, first.id, model, language, lane.clips.drop(1).map { it.id })
+                }
+                val (_, said) = heardOf(event)
+                val heard = said.map { HeardWord(lane.timeline(it.start), lane.timeline(it.end), it.text, it.filler) }
+                fun into(at: Double) = intoClip(at, first.start, first.speed)
+                val segments = laneLines(heard).map { line ->
+                    val words = org.json.JSONArray()
+                    line.words.forEach { words.put(org.json.JSONObject().put("start", into(it.start)).put("end", into(it.end)).put("text", it.text.trim())) }
+                    CaptionSegment(into(line.start), into(line.end), line.text, words)
+                }
+                Log.i("concat-editor", "captions: ${segments.size} lines over ${lane.clips.size} pieces")
+                _ui.update {
+                    it.copy(
+                        step = if (segments.isEmpty()) CaptionsStep.Setup else CaptionsStep.Review,
+                        segments = segments,
+                        error = if (segments.isEmpty()) t(R.string.phoneCaptions_nothingSaid) else null,
+                        heardIn = first.id, origin = first.start, speed = first.speed,
+                    )
+                }
+            } catch (error: CancellationException) {
+                _ui.update { it.copy(step = CaptionsStep.Setup) }
+                throw error
+            } catch (error: Exception) {
+                _ui.update { it.copy(step = CaptionsStep.Setup, error = error.message ?: t(R.string.phoneJobs_didNotWork)) }
+            }
+        }
+    }
+
     fun cancel() {
+        hearing.job?.let { job ->
+            laneJob?.cancel()
+            viewModelScope.launch { runCatching { api.captionsCancel(job) } }
+            _ui.update { it.copy(step = CaptionsStep.Setup) }
+            return
+        }
+        if (laneJob?.isActive == true) {
+            laneJob?.cancel()
+            return
+        }
         val job = tracker.job
         if (job == null) {
             tracker.stop()
@@ -218,16 +290,16 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         ui.copy(segments = ui.segments.mapIndexed { i, segment -> if (i == index) segment.copy(text = text) else segment })
     }
 
-    fun discard() = _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList()) }
+    fun discard() = _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList(), heardIn = null) }
 
     /** The words, as corrected, over their clip as titles. */
     fun place(editor: EditorViewModel, done: () -> Unit) {
         val now = _ui.value
-        val clip = now.clipId ?: return
+        val clip = now.heardIn ?: now.clipId ?: return
         val segments = now.segments.filter { it.text.isNotBlank() }
         if (segments.isEmpty()) return
         editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, "bottom", "medium", now.style, captionLayout(now.layout)) }
-        _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList()) }
+        _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList(), heardIn = null) }
         done()
     }
 }
@@ -240,7 +312,10 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
     val store = editor.models
     val models by store.state.collectAsStateWithLifecycle()
     val view = editorUi.view
-    val sound: List<Clip> = view?.clips?.filter { it.kind.hasSound } ?: emptyList()
+    val allSound: List<Clip> = view?.clips?.filter { it.kind.hasSound } ?: emptyList()
+    // One choice a lane: the first piece stands for the lane, which is heard whole.
+    val sound: List<Clip> = allSound.groupBy { it.trackId }.values.map { lane -> lane.minBy { it.start } }.sortedBy { it.start }
+    val pieces: Map<String?, Int> = allSound.groupingBy { it.trackId }.eachCount()
 
     // A SubRip file, placed low on the frame at the middle size.
     val pickSubtitles = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -254,7 +329,9 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
     }
     LaunchedEffect(Unit) { store.refresh() }
     LaunchedEffect(preferClip, sound.size) {
-        val wanted = preferClip?.takeIf { id -> sound.any { it.id == id } } ?: ui.clipId?.takeIf { id -> sound.any { it.id == id } }
+        // A piece picked in the timeline stands for its lane.
+        fun lead(id: String?) = allSound.firstOrNull { it.id == id }?.let { picked -> sound.firstOrNull { it.trackId == picked.trackId } }?.id
+        val wanted = lead(preferClip) ?: lead(ui.clipId)
         (wanted ?: sound.firstOrNull()?.id)?.let(captions::chooseClip)
     }
     LaunchedEffect(models.info.transcribers) {
@@ -280,8 +357,11 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         SectionLabel(stringResource(R.string.phoneCaptions_clip))
                         ChoiceChips(sound.map { it.id }, ui.clipId ?: "", { id ->
                             val clip = sound.first { it.id == id }
-                            stringResource(R.string.phoneCaptions_clipAt, clip.name.ifBlank { clip.kind.name }.take(18), timecode(clip.start, view?.fps ?: 30.0))
+                            val name = stringResource(R.string.phoneCaptions_clipAt, clip.name.ifBlank { clip.kind.name }.take(18), timecode(clip.start, view?.fps ?: 30.0))
+                            val count = pieces[clip.trackId] ?: 1
+                            if (count > 1) stringResource(R.string.phoneCaptions_pieces, name, count) else name
                         }, captions::chooseClip)
+                        if (sound.any { (pieces[it.trackId] ?: 1) > 1 }) PanelLabel(stringResource(R.string.phoneCaptions_wholeLane))
                     }
                     SectionLabel(stringResource(R.string.phoneCaptions_speechModel))
                     ModelPicker(models.info.transcribers, ui.model, models.downloads, { captions.chooseModel(it.id) }, store::download)
@@ -297,7 +377,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     SectionLabel(stringResource(R.string.captions_wordsOnScreen))
                     ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { stringResource(it.second) }) { captions.chooseLayout(it.first) }
                     Button(
-                        onClick = captions::transcribe,
+                        onClick = { captions.transcribe(view) },
                         enabled = ui.clipId != null && models.info.transcribers.any { it.id == ui.model && it.downloaded },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.phoneCaptions_transcribe)) }
@@ -325,7 +405,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         itemsIndexed(ui.segments) { index, segment ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    timecode(segment.start, view?.fps ?: 30.0),
+                                    timecode(ui.origin + segment.start / ui.speed.coerceAtLeast(1e-6), view?.fps ?: 30.0),
                                     color = Palette.muted,
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(end = 8.dp),
