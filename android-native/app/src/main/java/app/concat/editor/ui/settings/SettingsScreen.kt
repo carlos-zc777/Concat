@@ -35,6 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
+import app.concat.editor.ui.editor.SimpleMode
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -148,6 +150,8 @@ fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, onGuide: () ->
         ) {
             item { Heading(stringResource(R.string.settings_language)) }
             item { LanguageRow() }
+            item { Heading(stringResource(R.string.phoneSimple_heading)) }
+            item { SimpleRow() }
             item { Heading(stringResource(R.string.phoneSpace_title)) }
             item { SpaceCard(model) }
             item { Heading(stringResource(R.string.phoneSettings_captionsModels)) }
@@ -195,12 +199,7 @@ fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, onGuide: () ->
                     val context = LocalContext.current
                     var copied by remember { mutableStateOf(false) }
                     TextButton(onClick = {
-                        val details = listOf(
-                            "Corte ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, Concat ${BuildConfig.CONCAT_VERSION})",
-                            "Engine ${version?.concat ?: "?"}, API ${version?.apiVersion ?: "?"}" + if (model.fake) ", in memory" else "",
-                            "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
-                            "ABI ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}",
-                        ).joinToString("\n")
+                        val details = detailsOf(version, model.fake).joinToString("\n")
                         context.getSystemService(android.content.ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Corte", details))
                         copied = true
@@ -208,6 +207,16 @@ fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, onGuide: () ->
                         Text(stringResource(if (copied) R.string.phoneSettings_copied else R.string.phoneSettings_copyDetails))
                     }
                 }
+            }
+            item {
+                var reporting by remember { mutableStateOf(false) }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).clickable { reporting = true }.padding(12.dp),
+                ) {
+                    Text(stringResource(R.string.phoneReport_title), color = Palette.text, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.phoneReport_explain), color = Palette.muted, fontSize = 12.sp)
+                }
+                if (reporting) ReportDialog(details = detailsOf(version, model.fake), onDismiss = { reporting = false })
             }
             item {
                 val context = LocalContext.current
@@ -506,4 +515,61 @@ private fun shareLatestLog(context: Context): Boolean {
     send.clipData = ClipData.newRawUri(newest.name, uri)
     context.startActivity(Intent.createChooser(send, context.getString(R.string.phoneSettings_shareLog)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     return true
+}
+
+/** What a bug report needs to know of this build and this phone. */
+private fun detailsOf(version: VersionInfo?, fake: Boolean): List<String> = listOf(
+    "Corte ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, Concat ${BuildConfig.CONCAT_VERSION})",
+    "Engine ${version?.concat ?: "?"}, API ${version?.apiVersion ?: "?"}" + if (fake) ", in memory" else "",
+    "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    "ABI ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}",
+)
+
+/** Simple mode on or off: fewer tools in the editor's bar. */
+@Composable
+private fun SimpleRow() {
+    val context = LocalContext.current
+    val on = SimpleMode.isOn(context)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface)
+            .clickable { SimpleMode.set(context, !on) }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.phoneSimple_title), color = Palette.text, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.phoneSimple_explain), color = Palette.muted, fontSize = 12.sp)
+        }
+        Switch(checked = on, onCheckedChange = { SimpleMode.set(context, it) })
+    }
+}
+
+/** What happened, in the person's words, then the share sheet with the report. */
+@Composable
+private fun ReportDialog(details: List<String>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var said by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.phoneReport_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.phoneReport_ask), color = Palette.muted, fontSize = 13.sp)
+                OutlinedTextField(
+                    value = said,
+                    onValueChange = { said = it.take(2000) },
+                    placeholder = { Text(stringResource(R.string.phoneReport_hint)) },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(stringResource(R.string.phoneReport_private), color = Palette.muted, fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                Report.share(context, said, details)
+                onDismiss()
+            }) { Text(stringResource(R.string.phoneReport_send)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
 }

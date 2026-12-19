@@ -518,6 +518,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 catalogueAdjust = adjust
                                 catalogueShelf = shelf
                             },
+                            simple = SimpleMode.isOn(application),
+                            leaveSimple = { SimpleMode.set(application, false) },
                             model = model,
                         ),
                     )
@@ -747,6 +749,10 @@ private class ToolActions(
     val split: () -> Unit,
     val catalogue: (Shelf, Boolean) -> Unit,
     val model: EditorViewModel,
+    /** Only the main tools, and a button for the rest. */
+    val simple: Boolean = false,
+    /** Every tool again: simple mode off. */
+    val leaveSimple: () -> Unit = {},
 )
 
 /** The toolbar for what is selected (or the menu open when nothing is): only what the engine does. */
@@ -757,7 +763,17 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
     fun open(which: Panel) = { a.openPanel(which) }
     if (selected == null) {
         return when (menu) {
-            Menu.Root -> listOf(
+            Menu.Root -> if (a.simple) listOf(
+                Tool(ConcatIcons.Check, stringResource(R.string.phoneClean_title), active = panel == Panel.Clean, onClick = open(Panel.Clean)),
+                Tool(ConcatIcons.Razor, stringResource(R.string.titleBar_edit), onClick = a.selectMain),
+                Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
+                Tool(ConcatIcons.TextMark, stringResource(R.string.common_text)) { a.setMenu(Menu.Text) },
+                Tool(ConcatIcons.Music, stringResource(R.string.common_audio)) { a.setMenu(Menu.Audio) },
+                Tool(ConcatIcons.Import, stringResource(R.string.common_media), onClick = a.addMedia),
+                Tool(ConcatIcons.Maximize, stringResource(R.string.phoneShort_title), active = panel == Panel.Short, onClick = open(Panel.Short)),
+                Tool(ConcatIcons.ArrowUpRight, stringResource(R.string.phonePublish_title), active = panel == Panel.Publish, onClick = open(Panel.Publish)),
+                Tool(ConcatIcons.More, stringResource(R.string.phoneSimple_more), onClick = a.leaveSimple),
+            ) else listOf(
                 Tool(ConcatIcons.Agent, stringResource(R.string.phoneAgents_tool), onClick = a.agents),
                 Tool(ConcatIcons.Razor, stringResource(R.string.titleBar_edit), onClick = a.selectMain),
                 Tool(ConcatIcons.Check, stringResource(R.string.phoneClean_title), active = panel == Panel.Clean, onClick = open(Panel.Clean)),

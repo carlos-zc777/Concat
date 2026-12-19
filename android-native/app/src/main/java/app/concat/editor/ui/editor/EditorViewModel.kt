@@ -29,6 +29,7 @@ import app.concat.editor.concat
 import app.concat.editor.linux.Linux
 import app.concat.editor.engine.PreviewBridge
 import app.concat.editor.export.ExportChoice
+import app.concat.editor.ui.projects.Copies
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -112,6 +113,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
         viewModelScope.launch {
             try {
+                // What it was before this visit, so a change that went wrong can be taken back.
+                withContext(Dispatchers.IO) {
+                    runCatching { Copies.keep(Copies.root(getApplication<Application>()), File(path)) }
+                        .onFailure { Log.w(TAG, "no copy of $path", it) }
+                }
                 val view = api.open(path)
                 _ui.update { it.copy(view = view) }
                 val made = withContext(Dispatchers.IO) { api.engine.preview(path).also { it.refresh() } }

@@ -264,6 +264,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                     // The copies of what was picked for it go too, where no other project uses them.
                     val used = runCatching { Space.mediaNamedIn(app, File(project.path)) }.getOrDefault(emptySet())
                     File(project.path).deleteRecursively()
+                    Copies.forget(Copies.root(app), File(project.path))
                     app.linux.forget(project.path)
                     runCatching { Space.afterDelete(app, used) }
                 }
@@ -294,6 +295,20 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    /** The automatic copies of [project], newest first. */
+    suspend fun copiesOf(project: ProjectInfo): List<Copies.Copy> =
+        withContext(Dispatchers.IO) { Copies.of(Copies.root(app), File(project.path)) }
+
+    /** [project] as it was in [copy]; what it is now is kept as a copy first. */
+    fun restoreCopy(project: ProjectInfo, copy: Copies.Copy) = copying(R.string.phoneCopies_restoring) {
+        try {
+            app.api.close(project.path, save = false)
+        } catch (_: Exception) {
+        }
+        withContext(NonCancellable + Dispatchers.IO) { Copies.restore(Copies.root(app), File(project.path), copy) }
+        t(R.string.phoneCopies_restored, project.name, Copies.label(copy))
+    }
 
     /** The whole project, its videos and photos with it, in one file where the person chose. */
     fun backup(project: ProjectInfo, to: Uri) = copying(R.string.phoneBackup_saving) {
@@ -373,6 +388,7 @@ fun ProjectsScreen(
     var scripting by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
+    var restoring by remember { mutableStateOf<ProjectInfo?>(null) }
     LaunchedEffect(Unit) {
         model.reload()
         model.checkUpdate()
@@ -500,6 +516,7 @@ fun ProjectsScreen(
                         saving = card.info
                         saveCopy.launch(card.info.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60) + Backup.EXTENSION)
                     },
+                    onCopies = { restoring = card.info },
                     onDelete = { deleting = card.info },
                 )
             }
@@ -529,6 +546,9 @@ fun ProjectsScreen(
             model.rename(project, it)
             renaming = null
         }
+    }
+    restoring?.let { project ->
+        CopiesDialog(project, model, onDismiss = { restoring = null })
     }
     deleting?.let { project ->
         AlertDialog(
@@ -700,6 +720,7 @@ private fun ProjectEntry(
     onDuplicate: () -> Unit,
     onSaveTemplate: () -> Unit,
     onBackup: () -> Unit,
+    onCopies: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -722,7 +743,7 @@ private fun ProjectEntry(
     val more: @Composable () -> Unit = {
         Box {
             IconAction(ConcatIcons.More, stringResource(R.string.trackHeader_more), { menu = true }, size = 18.dp)
-            ProjectMenu(menu, { menu = false }, onRename, onDuplicate, onSaveTemplate, onBackup, onDelete)
+            ProjectMenu(menu, { menu = false }, onRename, onDuplicate, onSaveTemplate, onBackup, onCopies, onDelete)
         }
     }
     if (large) {
@@ -771,7 +792,7 @@ private fun ProjectWords(name: String, facts: String, modifier: Modifier) {
 }
 
 @Composable
-private fun ProjectMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveTemplate: () -> Unit, onBackup: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveTemplate: () -> Unit, onBackup: () -> Unit, onCopies: () -> Unit, onDelete: () -> Unit) {
     DropdownMenu(expanded = open, onDismissRequest = onDismiss, containerColor = ConcatColors.launchRaised) {
         DropdownMenuItem(text = { Text(stringResource(R.string.phoneCommon_rename)) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
             onDismiss()
@@ -788,6 +809,10 @@ private fun ProjectMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Un
         DropdownMenuItem(text = { Text(stringResource(R.string.phoneBackup_save)) }, leadingIcon = { ConcatIcon(ConcatIcons.Export, size = 18.dp) }, onClick = {
             onDismiss()
             onBackup()
+        })
+        DropdownMenuItem(text = { Text(stringResource(R.string.phoneCopies_title)) }, leadingIcon = { ConcatIcon(ConcatIcons.Clock, size = 18.dp) }, onClick = {
+            onDismiss()
+            onCopies()
         })
         DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
             onDismiss()
@@ -839,6 +864,49 @@ private fun NameDialog(title: String, current: String, action: String, onDismiss
         title = { Text(title, style = ConcatType.title) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
         confirmButton = { TextButton(onClick = { onDone(name) }, enabled = name.isNotBlank()) { Text(action) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
+}
+
+/** The automatic copies of [project]: one tap puts it back as it was then. */
+@Composable
+private fun CopiesDialog(project: ProjectInfo, model: ProjectsViewModel, onDismiss: () -> Unit) {
+    var copies by remember { mutableStateOf<List<Copies.Copy>?>(null) }
+    var chosen by remember { mutableStateOf<Copies.Copy?>(null) }
+    LaunchedEffect(project.path) { copies = model.copiesOf(project) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ConcatColors.launchRaised,
+        title = { Text(stringResource(R.string.phoneCopies_title), style = ConcatType.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(stringResource(R.string.phoneCopies_explain, Copies.KEPT), style = ConcatType.body, color = ConcatColors.fgMuted)
+                val list = copies
+                when {
+                    list == null -> Text(stringResource(R.string.phoneCommon_loading), style = ConcatType.caption, color = ConcatColors.fgDim)
+                    list.isEmpty() -> Text(stringResource(R.string.phoneCopies_none), style = ConcatType.body, color = ConcatColors.fgDim)
+                    else -> for (copy in list) {
+                        val picked = chosen == copy
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md))
+                                .background(if (picked) ConcatColors.accent.copy(alpha = 0.18f) else Color.Transparent)
+                                .clickable { chosen = copy }.padding(Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ConcatIcon(ConcatIcons.Clock, size = 18.dp, tint = if (picked) ConcatColors.accent else ConcatColors.fgMuted)
+                            Spacer(Modifier.width(Spacing.sm))
+                            Text(Copies.label(copy), style = ConcatType.body, color = ConcatColors.fg)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = chosen != null, onClick = {
+                chosen?.let { model.restoreCopy(project, it) }
+                onDismiss()
+            }) { Text(stringResource(R.string.phoneCopies_restore)) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
