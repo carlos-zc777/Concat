@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean, Zoom, Hook, Bar, Beats, Censor, Publish }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean, Zoom, Hook, Emoji, Bar, Beats, Censor, Publish }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words, Panel.Repeats, Panel.Duck, Panel.Cutout, Panel.ClearVoice)
@@ -445,6 +445,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Clean -> CleanPanel(auto, close)
                                 Panel.Zoom -> ZoomPanel(boost, close)
                                 Panel.Hook -> HookPanel(boost, close)
+                                Panel.Emoji -> EmojiPanel(boost, close)
                                 Panel.Bar -> BarPanel(boost, close)
                                 Panel.Beats -> BeatsPanel(boost, close)
                                 Panel.Censor -> CensorPanel(boost, close)
@@ -766,6 +767,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
                 Tool(ConcatIcons.Maximize, stringResource(R.string.phoneShort_title), active = panel == Panel.Short, onClick = open(Panel.Short)),
                 Tool(ConcatIcons.Search, stringResource(R.string.phoneZoom_tool), active = panel == Panel.Zoom, onClick = open(Panel.Zoom)),
                 Tool(ConcatIcons.TextMark, stringResource(R.string.phoneHook_tool), active = panel == Panel.Hook, onClick = open(Panel.Hook)),
+                Tool(ConcatIcons.Sticker, stringResource(R.string.phoneEmoji_tool), active = panel == Panel.Emoji, onClick = open(Panel.Emoji)),
                 Tool(ConcatIcons.Minus, stringResource(R.string.phoneBar_tool), active = panel == Panel.Bar, onClick = open(Panel.Bar)),
                 Tool(ConcatIcons.Clock, stringResource(R.string.phoneBeats_tool), active = panel == Panel.Beats, onClick = open(Panel.Beats)),
                 Tool(ConcatIcons.VolumeOff, stringResource(R.string.phoneCensor_title), active = panel == Panel.Censor, onClick = open(Panel.Censor)),

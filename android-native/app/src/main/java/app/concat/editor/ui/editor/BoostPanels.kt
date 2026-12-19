@@ -6,6 +6,7 @@ import android.app.Application
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,8 @@ data class BoostUi(
     val working: Working? = null,
     /** Sentences that would make a hook; null until heard. */
     val hooks: List<String>? = null,
+    /** Where emojis would come up: each word heard and its emoji; null until heard. */
+    val emojis: List<Pair<HeardWord, String>>? = null,
     /** What the last thing done said. */
     val said: String? = null,
 )
@@ -193,6 +196,34 @@ class BoostViewModel(application: Application, private val path: String, private
             api.apply(path, Commands.updateClip(id, JSONObject().put("motion", JSONObject().put("in", JSONObject().put("kind", "pop").put("seconds", 0.4)))))
         }
         t(R.string.phoneHook_done)
+    }
+
+    // -- emojis --
+
+    fun listenEmojis(model: String, language: String) = work(R.string.phoneEmoji_working) {
+        val picks = emojiPicks(words(R.string.phoneEmoji_working, model, language))
+        _ui.update { it.copy(emojis = picks) }
+        if (picks.isEmpty()) t(R.string.phoneEmoji_none) else null
+    }
+
+    /** [picks] over the video, each big for [seconds] where its word is said, popping in: one undo step. */
+    fun putEmojis(picks: List<Pair<HeardWord, String>>, seconds: Double, top: Boolean) = work(R.string.phoneEmoji_title) {
+        val view = editor.ui.value.view ?: return@work null
+        if (picks.isEmpty()) return@work null
+        val tall = view.height >= view.width
+        val pop = JSONObject().put("motion", JSONObject().put("in", JSONObject().put("kind", "pop").put("seconds", 0.25)))
+        val before = view.clips.map { it.id }.toSet()
+        editor.editNow {
+            // All of them in one step, then their pop in another: a batch cannot name what it makes.
+            val added = api.apply(path, Commands.batch(picks.map { (word, emoji) ->
+                val style = Commands.textStyle(emoji, if (tall) 0.09 else 0.13, "#FFFFFF").put("shadow", false)
+                Commands.addTextClip(word.start, style, duration = seconds, offsetY = if (top) -0.28 else 0.05)
+            }))
+            val made = added.clips.filter { it.id !in before && it.kind == ClipKind.Text }.map { it.id }
+            if (made.isEmpty()) added else api.apply(path, Commands.batch(made.map { Commands.updateClip(it, pop) }))
+        }
+        Log.i(TAG, "emojis: ${picks.size}")
+        t(R.string.phoneEmoji_done, picks.size)
     }
 
     // -- the progress bar --
@@ -383,6 +414,58 @@ fun HookPanel(boost: BoostViewModel, onClose: () -> Unit) {
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.phoneHook_text)) }, maxLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (each in listOf(2f, 3f, 4f)) ChoiceChip(stringResource(R.string.phoneHook_seconds, each.toInt()), seconds == each, onClick = { seconds = each })
+        }
+    }
+}
+
+@Composable
+fun EmojiPanel(boost: BoostViewModel, onClose: () -> Unit) {
+    val ui by boost.ui.collectAsStateWithLifecycle()
+    val (model, language) = wordModel()
+    var off by remember { mutableStateOf(setOf<Double>()) }
+    var top by remember { mutableStateOf(true) }
+    val picks = ui.emojis.orEmpty()
+    val chosen = picks.filter { it.first.start !in off }
+    val working = ui.working
+    ToolPanel(
+        stringResource(R.string.phoneEmoji_title), onClose = onClose,
+        actions = {
+            if (working == null && chosen.isNotEmpty()) {
+                AccentButton(
+                    stringResource(R.string.phoneEmoji_put, chosen.size), onClick = { boost.putEmojis(chosen, 1.2, top) },
+                    modifier = Modifier.padding(end = Spacing.sm), height = androidx.compose.ui.unit.Dp(34f),
+                )
+            }
+        },
+    ) {
+        if (working != null) return@ToolPanel WorkingRow(working, boost::cancel)
+        Said(ui)
+        PanelLabel(stringResource(R.string.phoneEmoji_explain))
+        GhostButton(
+            stringResource(R.string.phoneEmoji_listen), onClick = { off = emptySet(); if (model != null) boost.listenEmojis(model, language) },
+            modifier = Modifier.fillMaxWidth(), enabled = model != null,
+        )
+        if (model == null) PanelLabel(stringResource(R.string.phoneClean_needsModel))
+        if (picks.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                ChoiceChip(stringResource(R.string.phoneEmoji_top), top, onClick = { top = true })
+                ChoiceChip(stringResource(R.string.phoneEmoji_middle), !top, onClick = { top = false })
+            }
+            PanelLabel(stringResource(R.string.phoneEmoji_toggle))
+        }
+        for ((word, emoji) in picks) {
+            val on = word.start !in off
+            Row(
+                Modifier.fillMaxWidth().clickable { off = if (on) off + word.start else off - word.start }.padding(vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Text(emoji, style = ConcatType.label, color = if (on) ConcatColors.fg else ConcatColors.fgDim)
+                Text(
+                    "%d:%02d · %s".format(word.start.toInt() / 60, word.start.toInt() % 60, word.text.trim()),
+                    style = ConcatType.label, color = if (on) ConcatColors.fg else ConcatColors.fgDim,
+                    textDecoration = if (on) null else androidx.compose.ui.text.style.TextDecoration.LineThrough,
+                )
+            }
         }
     }
 }
