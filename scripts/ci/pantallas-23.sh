@@ -52,7 +52,9 @@ try:
     print("seguir: after the cut, the talk ends at", talk, "in", pieces, "pieces; the picture at", picture, "follows:", bool(picture) and abs(picture[0] - talk) < 0.1)
 except Exception as error: print("seguir: failed:", repr(error))
 PY
-  # Captions over the cut talk: one choice for its lane, heard whole.
+  # Captions over the cut talk: one choice for its lane, heard whole. A clip
+  # left picked shows its own tools: back to the editor's first.
+  [ -n "$(spot Dividir)" ] && tap Atrás; sleep 1
   tool Subtítulos; sleep 3; shot 1 seguir-subtitulos; echo "seguir: $(says | grep -E 'partes|pista' | head -3 | tr '\n' '|')"
   for _ in 1 2 3 4 5 6; do [ -n "$(spot Transcribir)" ] && break; adb shell input swipe 900 2000 900 1450 300; sleep 1; done
   tap Transcribir; for _ in $(seq 1 60); do [ -n "$(spot Colocar)" ] && break; sleep 3; done; shot 1 seguir-lineas

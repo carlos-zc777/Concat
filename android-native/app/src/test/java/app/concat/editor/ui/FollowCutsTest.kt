@@ -39,6 +39,12 @@ class FollowCutsTest {
     }
 
     @Test
+    fun aPictureFromTheStartKeepsItsStartWhenTheVideoOpensWithAPause() {
+        val follows = followCuts(listOf(0.0 to 1.2), listOf(clip("foto", 0.0, 10.0)))
+        assertEquals(listOf(Follow.TrimStart("foto", 1.2), Follow.Move("foto", 0.0, "arriba")), follows)
+    }
+
+    @Test
     fun nothingCutChangesNothing() {
         assertEquals(emptyList<Follow>(), followCuts(emptyList(), listOf(clip("foto", 0.0, 60.0))))
     }
