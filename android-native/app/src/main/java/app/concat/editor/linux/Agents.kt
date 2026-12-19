@@ -37,7 +37,7 @@ object Agents {
         "curl -fSL \$u/\$f -o \$f && sha256sum -c node.sum && tar -xJf \$f -C /usr/local --strip-components=1 --no-same-owner && rm -f \$f node.sum; fi"
 
     /** On Alpine the makers' Node, built for glibc, does not run: Alpine's own, which is new enough. */
-    private const val NODE = "if [ -f /etc/alpine-release ]; then node -v >/dev/null 2>&1 || apk add --no-cache nodejs npm; else $NODE_DEBIAN; fi"
+    private const val NODE = "if [ -f /etc/alpine-release ]; then node -v >/dev/null 2>&1 || apk add --force-no-chroot --no-cache nodejs npm; else $NODE_DEBIAN; fi"
 
     // In the chat nobody is there to say yes to each tool: the ones these
     // need are allowed from the start. What holds an agent in is the Linux,
@@ -123,8 +123,8 @@ object Agents {
         "remotion", "Remotion", "remotion.dev",
         // On Alpine, Remotion's own browser is built for glibc: Alpine's Chromium in its place (corte-anima finds it).
         install = "$NODE && if [ -f /etc/alpine-release ]; then " +
-            "apk add --no-cache chromium nss fontconfig font-noto-emoji font-dejavu && " +
-            "for f in font-inter font-lato; do apk add --no-cache \$f || true; done; " +
+            "apk add --force-no-chroot --no-cache chromium nss fontconfig font-noto-emoji font-dejavu && " +
+            "for f in font-inter font-lato; do apk add --force-no-chroot --no-cache \$f || true; done; " +
             "else apt-get update && apt-get install -y --no-install-recommends libnss3 libnspr4 libexpat1 libdbus-1-3 " +
             "libatk1.0-0 libatk-bridge2.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 " +
             "libpango-1.0-0 libcairo2 libcups2 fontconfig fonts-inter fonts-bebas-neue fonts-lato fonts-noto-color-emoji && apt-get clean; fi && " +
