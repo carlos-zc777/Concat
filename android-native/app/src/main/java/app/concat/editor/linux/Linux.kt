@@ -268,10 +268,7 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
     }
 
     /** Where agents work on [project]: a folder each, so what one video needed is not taken for another's. */
-    private fun folder(project: String?): File {
-        val name = project?.let { File(it).name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').take(40) + "-" + mark(it).take(4) } ?: "general"
-        return File(work, name)
-    }
+    private fun folder(project: String?): File = File(work, folderName(project))
 
     /** Where what a person hands over on [project] is put. */
     private fun material(project: String?) = File(folder(project), MATERIAL)
@@ -310,8 +307,6 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         return file
     }
 
-    /** A short name for a path, the same every time. */
-    private fun mark(path: String) = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
     /** The terminal of [agent] on [project] - null for a plain shell - the one open if there is one, with the door open for it. Off the main thread. */
     fun open(agent: Agent?, project: String?): LinuxSession {
@@ -379,8 +374,9 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
             for (agent in Agents.known) chats.remove(kept(agent.id, project))?.end()
         }
         for (agent in Agents.known) kept(agent.id, project).delete()
-        // Copies, made for this project alone.
-        delete(material(project))
+        // Its folder, with what was handed over and what the agents made
+        // there (animations above all, heavy): made for this project alone.
+        delete(folder(project))
         _state.value.sessions.filterKeys { it.endsWith("|$project") }.values.forEach(::close)
     }
 
@@ -419,8 +415,21 @@ class Linux(private val context: Context, private val scope: CoroutineScope, pri
         folder.delete()
     }
 
+    /** Where the agents work, and the Linux's own folder: for the Space screen. */
+    val workFolder: File get() = work
+    val rootFolder: File get() = root
+    val systemFolder: File get() = rootfs
+    val tmpFolder: File get() = tmp
+
     companion object {
         private const val TAG = "corte-linux"
+
+        /** A short name for a path, the same every time. */
+        internal fun mark(path: String) = MessageDigest.getInstance("SHA-256").digest(path.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+
+        /** The name of [project]'s folder in the agents' work folder: "general" for none. */
+        fun folderName(project: String?): String =
+            project?.let { File(it).name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').take(40) + "-" + mark(it).take(4) } ?: "general"
         const val SHELL = "shell"
 
         /** The folder, in a project's own, of what a person handed over. */

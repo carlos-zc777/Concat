@@ -59,6 +59,7 @@ import app.concat.editor.BuildConfig
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.VersionInfo
 import app.concat.editor.concat
+import app.concat.editor.storage.Space
 import app.concat.editor.models.sizeLabel
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.Updates
@@ -84,6 +85,30 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
     private val _version = MutableStateFlow<VersionInfo?>(null)
     val version: StateFlow<VersionInfo?> = _version
+
+    /** What Corte keeps on the phone, once measured; and how much the last cleaning freed. */
+    private val _space = MutableStateFlow<Space.Report?>(null)
+    val space: StateFlow<Space.Report?> = _space
+    private val _freed = MutableStateFlow<Long?>(null)
+    val freed: StateFlow<Long?> = _freed
+    private val _cleaning = MutableStateFlow(false)
+    val cleaning: StateFlow<Boolean> = _cleaning
+
+    fun measureSpace() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _space.value = runCatching { Space.measure(getApplication()) }.getOrNull()
+        }
+    }
+
+    fun cleanSpace() {
+        if (_cleaning.value) return
+        _cleaning.value = true
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _freed.value = runCatching { Space.clean(getApplication()) }.getOrDefault(0L)
+            _space.value = runCatching { Space.measure(getApplication()) }.getOrNull()
+            _cleaning.value = false
+        }
+    }
 
     fun load() {
         models.refresh()
@@ -123,6 +148,8 @@ fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, onGuide: () ->
         ) {
             item { Heading(stringResource(R.string.settings_language)) }
             item { LanguageRow() }
+            item { Heading(stringResource(R.string.phoneSpace_title)) }
+            item { SpaceCard(model) }
             item { Heading(stringResource(R.string.phoneSettings_captionsModels)) }
             items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
@@ -352,6 +379,77 @@ private fun AgentCard(model: SettingsViewModel) {
             TextButton(onClick = { copied = false; model.newAgentKey() }) { Text(stringResource(R.string.phoneAgent_newKey)) }
         }
     }
+}
+
+/** Space: what each part of Corte takes, and one button for what can go. */
+@Composable
+private fun SpaceCard(model: SettingsViewModel) {
+    val report by model.space.collectAsStateWithLifecycle()
+    val freed by model.freed.collectAsStateWithLifecycle()
+    val cleaning by model.cleaning.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { model.measureSpace() }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val now = report
+        if (now == null) {
+            Text(stringResource(R.string.phoneSpace_measuring), color = Palette.muted, fontSize = 13.sp)
+            return@Column
+        }
+        Text(stringResource(R.string.phoneSpace_total, spaceLabel(now.total)), color = Palette.text, fontWeight = FontWeight.Medium)
+        for (part in now.parts.filter { it.bytes > 0 }.sortedByDescending { it.bytes }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(SPACE_PARTS.getValue(part.key)), color = Palette.text, fontSize = 13.sp)
+                    when {
+                        part.spare > 0 -> Text(stringResource(R.string.phoneSpace_spare, spaceLabel(part.spare)), color = Palette.accent, fontSize = 11.sp)
+                        part.key in SPACE_HINTS -> Text(stringResource(SPACE_HINTS.getValue(part.key)), color = Palette.muted, fontSize = 11.sp)
+                    }
+                }
+                Text(spaceLabel(part.bytes), color = Palette.muted, fontSize = 13.sp)
+            }
+        }
+        freed?.let {
+            Text(
+                if (it > 0) stringResource(R.string.phoneSpace_cleaned, spaceLabel(it)) else stringResource(R.string.phoneSpace_nothing),
+                color = Palette.accent, fontSize = 12.sp,
+            )
+        }
+        OutlinedButton(onClick = model::cleanSpace, enabled = !cleaning && now.spare > 0, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                when {
+                    cleaning -> stringResource(R.string.phoneSpace_cleaning)
+                    now.spare > 0 -> stringResource(R.string.phoneSpace_clean, spaceLabel(now.spare))
+                    else -> stringResource(R.string.phoneSpace_nothing)
+                },
+            )
+        }
+        Text(stringResource(R.string.phoneSpace_safe), color = Palette.muted, fontSize = 11.sp)
+    }
+}
+
+private val SPACE_PARTS = mapOf(
+    Space.PROJECTS to R.string.phoneSpace_projects,
+    Space.PREVIEWS to R.string.phoneSpace_previews,
+    Space.IMPORTED to R.string.phoneSpace_imported,
+    Space.EXPORTS to R.string.phoneSpace_exports,
+    Space.LINUX to R.string.phoneSpace_linux,
+    Space.AGENTS_WORK to R.string.phoneSpace_agentsWork,
+    Space.MODELS to R.string.phoneSpace_models,
+    Space.TEMPORARY to R.string.phoneSpace_temporary,
+)
+
+private val SPACE_HINTS = mapOf(
+    Space.PREVIEWS to R.string.phoneSpace_previewsHint,
+    Space.LINUX to R.string.phoneSpace_linuxHint,
+    Space.MODELS to R.string.phoneSpace_modelsHint,
+)
+
+private fun spaceLabel(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
+    bytes >= 1_000_000 -> "${bytes / 1_000_000} MB"
+    else -> "${(bytes / 1000).coerceAtLeast(1)} KB"
 }
 
 @Composable

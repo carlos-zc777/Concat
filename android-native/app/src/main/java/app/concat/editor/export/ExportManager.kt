@@ -6,6 +6,7 @@ package app.concat.editor.export
 import kotlin.math.pow
 import android.content.ContentValues
 import app.concat.editor.R
+import app.concat.editor.storage.Space
 import android.content.Context
 import androidx.annotation.StringRes
 import android.content.Intent
@@ -162,7 +163,10 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         scope.launch {
             val (uri, note) = withContext(Dispatchers.IO) {
                 try {
-                    publish(file, title) to null
+                    (publish(file, title) to null).also {
+                        // In the gallery now: the exports before this one are there too.
+                        runCatching { Space.afterExport(context, file) }
+                    }
                 } catch (error: Exception) {
                     Log.w(TAG, "could not publish ${file.name}", error)
                     null to context.getString(R.string.phoneExport_savedInAppOnly, error.message)

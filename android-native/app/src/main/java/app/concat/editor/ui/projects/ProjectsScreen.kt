@@ -14,6 +14,7 @@ import androidx.annotation.StringRes
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.platform.LocalContext
 import app.concat.editor.ui.NewVersion
+import app.concat.editor.storage.Space
 import app.concat.editor.ui.Updates
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.GhostButton
@@ -260,8 +261,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                 } catch (_: Exception) {
                 }
                 withContext(Dispatchers.IO) {
+                    // The copies of what was picked for it go too, where no other project uses them.
+                    val used = runCatching { Space.mediaNamedIn(app, File(project.path)) }.getOrDefault(emptySet())
                     File(project.path).deleteRecursively()
                     app.linux.forget(project.path)
+                    runCatching { Space.afterDelete(app, used) }
                 }
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
