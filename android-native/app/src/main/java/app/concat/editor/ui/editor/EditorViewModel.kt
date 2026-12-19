@@ -448,6 +448,38 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         last
     }
 
+    /** How many steps a held "before" took back, to make again on release; 0 when none is held. */
+    private var held = 0
+
+    /**
+     * The project as it was [count] steps ago, while a finger holds the
+     * compare button: undone now and made again by [releaseBefore]. Only
+     * with nothing to redo, so letting go is exactly where it was.
+     */
+    fun holdBefore(count: Int) {
+        val view = _ui.value.view ?: return
+        if (count <= 0 || held > 0 || view.canRedo) return
+        held = count
+        val steps = held
+        change(t(R.string.phoneCompare_before), name = null) {
+            var last: ProjectView? = null
+            repeat(steps) { last = api.undo(path) }
+            last
+        }
+    }
+
+    /** Back to now after [holdBefore]. */
+    fun releaseBefore() {
+        val steps = held
+        if (steps <= 0) return
+        held = 0
+        change(t(R.string.phoneCompare_before), name = null) {
+            var last: ProjectView? = null
+            repeat(steps) { last = api.redo(path) }
+            last
+        }
+    }
+
     /** The [count] next undone steps made again. */
     fun redoSteps(count: Int) = change(t(R.string.studio_redo), name = null) {
         var last: ProjectView? = null

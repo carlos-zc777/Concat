@@ -445,7 +445,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 }
                                 Panel.ClearVoice -> if (view != null) selected?.let { ClearVoicePanel(it, view, auto, close) }
                                 Panel.Short -> if (view != null) ShortPanel(view, ui.position, auto, onAgents, close)
-                                Panel.Clean -> CleanPanel(auto, close)
+                                Panel.Clean -> CleanPanel(auto, boost, model, close)
                                 Panel.Zoom -> ZoomPanel(boost, close)
                                 Panel.Hook -> HookPanel(boost, close)
                                 Panel.Emoji -> EmojiPanel(boost, close)

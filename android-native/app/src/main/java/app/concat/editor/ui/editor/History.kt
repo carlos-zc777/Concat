@@ -1,13 +1,27 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 package app.concat.editor.ui.editor
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -86,6 +100,7 @@ fun HistoryPanel(view: ProjectView?, model: EditorViewModel, onClose: () -> Unit
     ToolPanel(stringResource(R.string.phoneHistory_title), onClose = onClose) {
         if (done.isEmpty() && undone.isEmpty()) return@ToolPanel PanelLabel(stringResource(R.string.phoneHistory_empty))
         PanelLabel(stringResource(R.string.phoneHistory_explain))
+        HoldToCompare(done.size, canRedo = undone.isNotEmpty(), model = model)
         // The undone steps, the furthest first, so the list reads top to bottom as the future.
         for (index in undone.indices.reversed()) {
             StepRow(undone[index], stringResource(R.string.phoneHistory_redo), dim = true) { model.redoSteps(index + 1) }
@@ -113,5 +128,45 @@ private fun StepRow(label: String, action: String, dim: Boolean, onClick: () -> 
     ) {
         Text(name, style = ConcatType.body, color = if (dim) ConcatColors.fgDim else ConcatColors.fg, modifier = Modifier.weight(1f))
         Text(action, style = ConcatType.label, color = ConcatColors.accent)
+    }
+}
+
+/**
+ * Held, the video as it was [count] steps ago; let go, as it is now. Only
+ * while nothing waits to be redone, so letting go comes back exactly.
+ */
+@Composable
+fun HoldToCompare(count: Int, canRedo: Boolean, model: EditorViewModel, modifier: Modifier = Modifier) {
+    if (count <= 0) return
+    var holding by remember { mutableStateOf(false) }
+    val enabled = !canRedo || holding
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (holding) ConcatColors.accent else ConcatColors.raised)
+            .alpha(if (enabled) 1f else 0.4f)
+            .pointerInput(count, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(onPress = {
+                    holding = true
+                    model.holdBefore(count)
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        model.releaseBefore()
+                        holding = false
+                    }
+                })
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            stringResource(if (holding) R.string.phoneCompare_showing else R.string.phoneCompare_hold),
+            style = ConcatType.label,
+            color = if (holding) ConcatColors.onAccent else ConcatColors.fg,
+        )
     }
 }

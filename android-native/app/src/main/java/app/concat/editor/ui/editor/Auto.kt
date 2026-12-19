@@ -44,6 +44,9 @@ import app.concat.editor.api.objects
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.ui.components.AccentButton
+import app.concat.editor.ui.components.IconAction
+import app.concat.editor.ui.icons.ConcatIcons
+import androidx.compose.ui.unit.dp
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
@@ -447,7 +450,10 @@ class AutoViewModel(application: Application, private val path: String, private 
     // -- a clean video in one tap --
 
     /** Everything in [steps], one after another, each its own undo step; cuts come first, since they change the rest. */
-    fun clean(steps: Set<CleanStep>, language: String, model: String?) = work(R.string.phoneClean_title) {
+    fun clean(steps: Set<CleanStep>, language: String, model: String?) = work(R.string.phoneClean_title) { cleanNow(steps, language, model) }
+
+    /** [clean], waited for; its report kept in the panel for what comes after. */
+    private suspend fun cleanNow(steps: Set<CleanStep>, language: String, model: String?) {
         _ui.update { it.copy(report = emptyList()) }
         val report = ArrayList<String>()
         fun lane(): Lane {
@@ -471,7 +477,7 @@ class AutoViewModel(application: Application, private val path: String, private 
             _ui.update { it.copy(report = report.toList()) }
         }
 
-        val fps = editor.ui.value.view?.fps ?: return@work
+        val fps = editor.ui.value.view?.fps ?: return
         suspend fun cut(cuts: List<Pair<Clip, List<Pause>>>, @StringRes said: Int, @StringRes none: Int, step: CleanStep): String {
             val real = cuts.filter { it.second.isNotEmpty() }
             if (real.isEmpty()) return t(none)
@@ -520,6 +526,37 @@ class AutoViewModel(application: Application, private val path: String, private 
             t(R.string.phoneColour_done, looks.size)
         }
         Log.i(TAG, "clean: $report")
+    }
+
+    /**
+     * A recipe: the cleaning it names, then the zoom, the emojis and the
+     * bar it asks for, one after another, each said in the report. One
+     * that does not work does not stop the rest.
+     */
+    fun runRecipe(recipe: Recipe, boost: BoostViewModel, language: String, model: String?) = work(R.string.phoneClean_title) {
+        cleanNow(recipe.clean, language, model)
+        val report = _ui.value.report.toMutableList()
+        suspend fun extra(@StringRes label: Int, body: suspend () -> String?) {
+            _ui.update { it.copy(working = Working(label)) }
+            val said = try {
+                body()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "recipe: ${t(label)} failed", error)
+                t(R.string.phoneClean_failed, t(label), error.message?.ifBlank { null } ?: t(R.string.phoneJobs_didNotWork))
+            }
+            if (said != null) report += said
+            _ui.update { it.copy(report = report.toList()) }
+        }
+        recipe.zoom?.let { style -> extra(R.string.phoneZoom_title) { boost.zoomNow(style) } }
+        if (recipe.emojis) {
+            extra(R.string.phoneEmoji_title) {
+                if (model == null) t(R.string.phoneClean_needsModel) else boost.emojisNow(model, language, top = true)
+            }
+        }
+        if (recipe.bar) extra(R.string.phoneBar_title) { boost.putBarNow(BAR_COLOURS[0], top = false) }
+        Log.i(TAG, "recipe ${recipe.name}: $report")
     }
 
     private companion object {
@@ -613,25 +650,40 @@ fun ShortPanel(view: ProjectView, position: Double, auto: AutoViewModel, onAgent
     }
 }
 
-/** One tap for what most videos need. */
+/**
+ * One tap for what most videos need: the cleaning steps, and if wanted a
+ * zoom, emojis and a progress bar after them. What is switched on can be
+ * saved as a recipe and done again on the next video with one tap.
+ */
 @Composable
-fun CleanPanel(auto: AutoViewModel, onClose: () -> Unit) {
+fun CleanPanel(auto: AutoViewModel, boost: BoostViewModel, editor: EditorViewModel, onClose: () -> Unit) {
     val ui by auto.ui.collectAsStateWithLifecycle()
-    val store = androidx.compose.ui.platform.LocalContext.current.applicationContext.concat.models
+    val view = editor.ui.collectAsStateWithLifecycle().value.view
+    // Where the history stood when the last run began: what "before" goes back to.
+    var startedAt by remember { mutableStateOf<Long?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val store = context.concat.models
     val models by store.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { store.refresh() }
     val model = FILLER_MODELS.firstOrNull { id -> models.info.transcribers.any { it.id == id && it.downloaded } }
     val language = if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "en") "en" else "es"
     var off by remember { mutableStateOf(emptySet<CleanStep>()) }
+    var zoom by remember { mutableStateOf(false) }
+    var emojis by remember { mutableStateOf(false) }
+    var bar by remember { mutableStateOf(false) }
+    var recipes by remember { mutableStateOf(Recipes.load(context)) }
+    var naming by remember { mutableStateOf<String?>(null) }
     val steps = CleanStep.entries.filter { it !in off && (it != CleanStep.Fillers || model != null) }.toSet()
+    val now = Recipe("", steps, if (zoom) ZoomStyle.Soft else null, emojis && model != null, bar)
+    val anything = steps.isNotEmpty() || now.zoom != null || now.emojis || now.bar
     val working = ui.working
     ToolPanel(
         stringResource(R.string.phoneClean_title), onClose = onClose,
         actions = {
             if (working == null) {
                 AccentButton(
-                    stringResource(R.string.phoneClean_do), onClick = { auto.clean(steps, language, model) },
-                    modifier = Modifier.padding(end = Spacing.sm), enabled = steps.isNotEmpty(), height = androidx.compose.ui.unit.Dp(34f),
+                    stringResource(R.string.phoneClean_do), onClick = { startedAt = view?.stepsMade; auto.runRecipe(now, boost, language, model) },
+                    modifier = Modifier.padding(end = Spacing.sm), enabled = anything, height = androidx.compose.ui.unit.Dp(34f),
                 )
             }
         },
@@ -639,12 +691,58 @@ fun CleanPanel(auto: AutoViewModel, onClose: () -> Unit) {
         for (line in ui.report) Text(line, style = ConcatType.label, color = ConcatColors.fg)
         if (working != null) return@ToolPanel WorkingRow(working, auto::cancel)
         PanelLabel(stringResource(if (ui.report.isEmpty()) R.string.phoneClean_explain else R.string.phoneClean_done))
+        val since = startedAt
+        if (ui.report.isNotEmpty() && since != null && view != null) {
+            HoldToCompare((view.stepsMade - since).toInt(), canRedo = view.canRedo, model = editor)
+        }
+        if (recipes.isNotEmpty()) {
+            PanelLabel(stringResource(R.string.phoneRecipe_saved))
+            for (recipe in recipes) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    GhostButton(
+                        recipe.name, onClick = { startedAt = view?.stepsMade; auto.runRecipe(recipe.copy(clean = recipe.clean.filter { it != CleanStep.Fillers || model != null }.toSet()), boost, language, model) },
+                        modifier = Modifier.weight(1f), icon = ConcatIcons.Play,
+                    )
+                    IconAction(ConcatIcons.Trash, stringResource(R.string.phoneRecipe_delete, recipe.name), {
+                        recipes = recipes - recipe
+                        Recipes.save(context, recipes)
+                    }, size = 18.dp)
+                }
+            }
+        }
         for (step in CleanStep.entries) {
             val missing = step == CleanStep.Fillers && model == null
             SwitchRow(
                 stringResource(step.label), step !in off, { on -> off = if (on) off - step else off + step },
                 note = if (missing) stringResource(R.string.phoneClean_needsModel) else null, enabled = !missing,
             )
+        }
+        PanelLabel(stringResource(R.string.phoneRecipe_extras))
+        SwitchRow(stringResource(R.string.phoneZoom_title), zoom, { zoom = it }, note = stringResource(R.string.phoneZoom_soft))
+        SwitchRow(
+            stringResource(R.string.phoneEmoji_title), emojis && model != null, { emojis = it },
+            note = if (model == null) stringResource(R.string.phoneClean_needsModel) else null, enabled = model != null,
+        )
+        SwitchRow(stringResource(R.string.phoneBar_title), bar, { bar = it })
+        val name = naming
+        if (name == null) {
+            GhostButton(stringResource(R.string.phoneRecipe_save), onClick = { naming = "" }, modifier = Modifier.fillMaxWidth(), enabled = anything)
+        } else {
+            OutlinedTextField(
+                name, { naming = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.phoneRecipe_name)) },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                GhostButton(stringResource(R.string.common_cancel), onClick = { naming = null }, modifier = Modifier.weight(1f))
+                AccentButton(
+                    stringResource(R.string.phoneRecipe_keep), onClick = {
+                        recipes = Recipes.with(recipes, now.copy(name = name.trim()))
+                        Recipes.save(context, recipes)
+                        naming = null
+                    },
+                    modifier = Modifier.weight(1f), enabled = name.isNotBlank(),
+                )
+            }
         }
     }
 }

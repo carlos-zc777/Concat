@@ -144,10 +144,13 @@ class BoostViewModel(application: Application, private val path: String, private
 
     // -- zoom --
 
-    fun zoom(style: ZoomStyle) = work(R.string.phoneZoom_working) {
-        val view = editor.ui.value.view ?: return@work null
+    fun zoom(style: ZoomStyle) = work(R.string.phoneZoom_working) { zoomNow(style) }
+
+    /** [zoom], waited for: what it ends with to say. */
+    suspend fun zoomNow(style: ZoomStyle): String? {
+        val view = editor.ui.value.view ?: return null
         val lane = spoken(view)
-        if (lane.clips.isEmpty()) return@work t(R.string.phoneCaptions_noSound)
+        if (lane.clips.isEmpty()) return t(R.string.phoneCaptions_noSound)
         val found = finder.hear(lane.clips) { done -> _ui.update { it.copy(working = Working(R.string.phoneZoom_working, fraction = done)) } }
         val speech = lane.clips.flatMap { clip ->
             val speed = clip.speed.takeIf { it > 0 } ?: 1.0
@@ -155,17 +158,17 @@ class BoostViewModel(application: Application, private val path: String, private
         }
         val phrases = phrasesOf(speech)
         val curve = zoomCurve(phrases, style, 1.0 / view.fps.coerceAtLeast(1.0))
-        if (phrases.size < 2 || curve.isEmpty()) return@work t(R.string.phoneZoom_none)
+        if (phrases.size < 2 || curve.isEmpty()) return t(R.string.phoneZoom_none)
         val now = editor.ui.value.view ?: view
         val ease = if (style == ZoomStyle.Soft) GENTLE else EVEN
         val commands = mainPictures(now).flatMap { clip ->
             listOf(Commands.clearClipKeys(clip.id, "scale")) +
                 keysOn(clip, curve).map { (at, times) -> Commands.setClipKey(clip.id, "scale", at, clip.scale * times, ease) }
         }
-        if (commands.isEmpty()) return@work t(R.string.phoneEditor_selectClipFirst)
+        if (commands.isEmpty()) return t(R.string.phoneEditor_selectClipFirst)
         editor.editNow(t(R.string.phoneZoom_title)) { api.apply(path, Commands.batch(commands)) }
         Log.i(TAG, "zoom: $style over ${phrases.size} phrases")
-        t(R.string.phoneZoom_done, phrases.size)
+        return t(R.string.phoneZoom_done, phrases.size)
     }
 
     fun unzoom() = work(R.string.phoneZoom_title) {
@@ -207,9 +210,11 @@ class BoostViewModel(application: Application, private val path: String, private
     }
 
     /** [picks] over the video, each big for [seconds] where its word is said, popping in: one undo step. */
-    fun putEmojis(picks: List<Pair<HeardWord, String>>, seconds: Double, top: Boolean) = work(R.string.phoneEmoji_title) {
-        val view = editor.ui.value.view ?: return@work null
-        if (picks.isEmpty()) return@work null
+    fun putEmojis(picks: List<Pair<HeardWord, String>>, seconds: Double, top: Boolean) = work(R.string.phoneEmoji_title) { putEmojisNow(picks, seconds, top) }
+
+    private suspend fun putEmojisNow(picks: List<Pair<HeardWord, String>>, seconds: Double, top: Boolean): String? {
+        val view = editor.ui.value.view ?: return null
+        if (picks.isEmpty()) return null
         val tall = view.height >= view.width
         val pop = JSONObject().put("motion", JSONObject().put("in", JSONObject().put("kind", "pop").put("seconds", 0.25)))
         val before = view.clips.map { it.id }.toSet()
@@ -223,18 +228,29 @@ class BoostViewModel(application: Application, private val path: String, private
             if (made.isEmpty()) added else api.apply(path, Commands.batch(made.map { Commands.updateClip(it, pop) }))
         }
         Log.i(TAG, "emojis: ${picks.size}")
-        t(R.string.phoneEmoji_done, picks.size)
+        return t(R.string.phoneEmoji_done, picks.size)
+    }
+
+    /** Emojis heard and put in one go, every one kept: what a recipe does. */
+    suspend fun emojisNow(model: String, language: String, top: Boolean): String? {
+        val picks = emojiPicks(words(R.string.phoneEmoji_working, model, language))
+        if (picks.isEmpty()) return t(R.string.phoneEmoji_none)
+        _ui.update { it.copy(emojis = picks) }
+        return putEmojisNow(picks, 1.2, top)
     }
 
     // -- the progress bar --
 
     /** A bar the frame's width that comes in from the left over the whole video, at the bottom or the top. */
-    fun putBar(colour: String, top: Boolean) = work(R.string.phoneBar_title) {
-        val view = editor.ui.value.view ?: return@work null
+    fun putBar(colour: String, top: Boolean) = work(R.string.phoneBar_title) { putBarNow(colour, top) }
+
+    /** [putBar], waited for. */
+    suspend fun putBarNow(colour: String, top: Boolean): String? {
+        val view = editor.ui.value.view ?: return null
         val name = t(R.string.phoneBar_title)
         val old = view.clips.filter { it.kind == ClipKind.Shape && it.name == name }.map { it.id }
         val length = view.clips.filter { it.id !in old }.maxOfOrNull { it.end } ?: 0.0
-        if (length <= 0.0) return@work t(R.string.phoneEditor_selectClipFirst)
+        if (length <= 0.0) return t(R.string.phoneEditor_selectClipFirst)
         val thick = 0.012
         val style = JSONObject().put("kind", "square").put("width", view.width.toDouble() / view.height.coerceAtLeast(1))
             .put("height", thick).put("cornerRadius", 0.0).put("fill", colour)
@@ -254,7 +270,7 @@ class BoostViewModel(application: Application, private val path: String, private
                 ),
             )
         }
-        t(R.string.phoneBar_done)
+        return t(R.string.phoneBar_done)
     }
 
     fun removeBar() = work(R.string.phoneBar_title) {
