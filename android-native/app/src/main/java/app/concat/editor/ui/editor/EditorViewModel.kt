@@ -674,8 +674,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun placeWanted(one: Wanted, uri: Uri?) {
         if (uri == null) return
+        placeWantedFrom(one) { withContext(Dispatchers.IO) { copyIn(uri) } }
+    }
+
+    /** A photo from the internet ([Pexels]), already saved where picked files go, where [one] was asked for. */
+    fun placeWantedFile(one: Wanted, file: File) = placeWantedFrom(one) { file }
+
+    private fun placeWantedFrom(one: Wanted, fetch: suspend () -> File) {
         change(t(R.string.phoneSupport_title)) {
-            val file = withContext(Dispatchers.IO) { copyIn(uri) }
+            val file = fetch()
             val after = api.import(path, file.absolutePath)
             val media = after.createdId ?: after.media.firstOrNull { File(it.path).name == file.name }?.id ?: return@change after
             val end = one.start + one.duration

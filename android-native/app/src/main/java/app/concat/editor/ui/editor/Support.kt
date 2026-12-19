@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import app.concat.editor.R
 import app.concat.editor.api.objects
 import app.concat.editor.ui.components.AccentButton
+import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
@@ -60,7 +61,7 @@ class WantedList(project: String) {
 
 /** The pictures wanted, one after another: picked from the gallery, each lands in its place. */
 @Composable
-fun SupportPanel(wanted: List<Wanted>, editor: EditorViewModel, onPick: (Wanted) -> Unit, onAgents: () -> Unit, onClose: () -> Unit) {
+fun SupportPanel(wanted: List<Wanted>, editor: EditorViewModel, onPick: (Wanted) -> Unit, onAgents: () -> Unit, onClose: () -> Unit, onSearch: (Wanted) -> Unit = {}) {
     ToolPanel(stringResource(R.string.phoneSupport_title), onClose = onClose, scroll = false) {
         if (wanted.isEmpty()) {
             PanelLabel(stringResource(R.string.phoneSupport_none))
@@ -79,6 +80,7 @@ fun SupportPanel(wanted: List<Wanted>, editor: EditorViewModel, onPick: (Wanted)
                         Text(one.what, style = ConcatType.body, color = ConcatColors.fg, maxLines = 2)
                         Text("${shortTimecode(one.start)} · ${"%.1f".format(one.duration)} s", style = ConcatType.label, color = ConcatColors.fgMuted)
                     }
+                    GhostButton(stringResource(R.string.phoneStock_internet), onClick = { onSearch(one) }, height = 34.dp)
                     AccentButton(stringResource(R.string.phoneSupport_pick), onClick = { onPick(one) }, height = 34.dp)
                     IconAction(ConcatIcons.Close, stringResource(R.string.phoneSupport_leave), onClick = { editor.leaveWanted(one) }, size = 16.dp, box = 40.dp, tint = ConcatColors.fgMuted)
                 }

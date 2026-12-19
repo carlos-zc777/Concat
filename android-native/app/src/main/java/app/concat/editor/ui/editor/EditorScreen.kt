@@ -237,6 +237,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         model.setBackdrop(uri)
     }
     var wanting by remember { mutableStateOf<Wanted?>(null) }
+    // The picture wanted that photos from the internet are being searched for.
+    var searching by remember { mutableStateOf<Wanted?>(null) }
     val pickWanted = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         wanting?.let { model.placeWanted(it, uri) }
         wanting = null
@@ -461,7 +463,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     SupportPanel(ui.wanted, model, onPick = {
                                         wanting = it
                                         pickWanted.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                                    }, onAgents = onAgents, onClose = close)
+                                    }, onAgents = onAgents, onClose = close, onSearch = { searching = it })
                                 }
                                 Panel.Voices -> {
                                     // The clip to take a voice from: the selected one, or the one that speaks under the playhead.
@@ -538,6 +540,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
 
     catalogueShelf?.let { shelf ->
         CatalogueSheet(shelf, catalogue, model, catalogueAdjust, onDismiss = { catalogueShelf = null })
+    }
+    searching?.let { one ->
+        val view = ui.view
+        StockSheet(one, tall = view == null || view.height >= view.width, onChosen = { file ->
+            searching = null
+            model.placeWantedFile(one, file)
+        }, onDismiss = { searching = null })
     }
     if (exporting) {
         ExportSheet(
