@@ -501,9 +501,17 @@ impl Api {
                 session.redo();
                 view(view_of(session, None))
             }
-            Request::EditName { path, label } => {
+            Request::EditName {
+                path,
+                label,
+                joined,
+            } => {
                 let session = self.session_mut(&path)?;
-                if !session.name_step(&label) {
+                let named = match joined {
+                    Some(count) if count > 1 => session.join_steps(count, &label),
+                    _ => session.name_step(&label),
+                };
+                if !named {
                     return Err(ApiError::new(
                         ErrorCode::Refused,
                         "There is nothing to name",
@@ -4224,6 +4232,7 @@ mod tests {
         let nothing = err(api.dispatch(Request::EditName {
             path: path.clone(),
             label: "Quitar silencios".to_owned(),
+            joined: None,
         }));
         assert_eq!(nothing.code, ErrorCode::Refused);
         for _ in 0..2 {
@@ -4242,6 +4251,7 @@ mod tests {
         let named = view(ok(api.dispatch(Request::EditName {
             path: path.clone(),
             label: "  Poner el título  ".to_owned(),
+            joined: None,
         })));
         assert_eq!(named.undo_steps, vec!["Poner el título", "Add title"]);
         assert_eq!(named.steps_made, 2);
@@ -4252,6 +4262,47 @@ mod tests {
         assert_eq!(undone.steps_made, 2, "an undo makes no step");
         let wire = serde_json::to_value(&undone).unwrap();
         assert_eq!(wire["redoSteps"][0], "Poner el título");
+    }
+
+    #[test]
+    fn several_steps_of_one_action_become_one_named_step() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Joined");
+        for _ in 0..3 {
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddTextClip {
+                    above: false,
+                    track_id: None,
+                    start: 0.0,
+                    style: None,
+                    duration: Some(3.0),
+                    offset_y: None,
+                }),
+            }));
+        }
+        let too_many = err(api.dispatch(Request::EditName {
+            path: path.clone(),
+            label: "Barra".to_owned(),
+            joined: Some(4),
+        }));
+        assert_eq!(too_many.code, ErrorCode::Refused);
+        let joined = view(ok(api.dispatch(Request::EditName {
+            path: path.clone(),
+            label: "Barra de progreso".to_owned(),
+            joined: Some(2),
+        })));
+        assert_eq!(joined.undo_steps, vec!["Barra de progreso", "Add title"]);
+        assert_eq!(joined.steps_made, 2, "the two joined count as one");
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert_eq!(clips(&api, &path).len(), 1, "one undo takes both back");
+        ok(api.dispatch(Request::EditRedo { path: path.clone() }));
+        assert_eq!(clips(&api, &path).len(), 3);
+        let wire: Request = serde_json::from_value(serde_json::json!({
+            "method": "edit.name", "path": path, "label": "x"
+        }))
+        .unwrap();
+        assert!(matches!(wire, Request::EditName { joined: None, .. }));
     }
 
     #[test]

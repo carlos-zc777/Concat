@@ -298,7 +298,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "edit_name",
             "Name the last edit",
-            "Gives the newest undoable edit a name the person reads in the app's history, such as \"Quitar silencios\" for a batch that cut the pauses. Refused when there is nothing to undo.",
+            "Gives the newest undoable edit a name the person reads in the app's history, such as \"Quitar silencios\" for a batch that cut the pauses. With `joined: n`, the newest n edits become that one step, undone at once. Refused when there is nothing to undo.",
             "edit.name",
             Summary,
         ),

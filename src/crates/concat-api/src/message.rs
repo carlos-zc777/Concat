@@ -151,6 +151,10 @@ pub enum Request {
         path: String,
         /// The step's new name.
         label: String,
+        /// How many of the newest steps it names, made one: one action
+        /// that took several commits. Absent, the newest alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        joined: Option<usize>,
     },
 
     /// Reports what is inside a media file without touching any project.

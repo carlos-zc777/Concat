@@ -279,7 +279,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     private suspend fun named(before: ProjectView?, after: ProjectView, name: String?): ProjectView {
         if (!madeStep(before, after) || name.isNullOrBlank()) return after
-        return runCatching { api.nameStep(path, name) }.getOrNull()?.copy(createdId = after.createdId) ?: after
+        // One action, one step: what it did in several is undone at once.
+        val made = (after.stepsMade - (before?.stepsMade ?: after.stepsMade)).toInt()
+        val named = (if (made > 1) runCatching { api.nameStep(path, name, made) }.getOrNull() else null)
+            ?: runCatching { api.nameStep(path, name) }.getOrNull()
+        return named?.copy(createdId = after.createdId) ?: after
     }
 
     /** [edit], waited for: the project after it. What goes wrong is thrown. */

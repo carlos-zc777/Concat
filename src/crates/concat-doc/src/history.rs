@@ -373,6 +373,39 @@ impl<S: Schema, C, Sel: Clone, K: PartialEq> History<S, C, Sel, K> {
         }
     }
 
+    /// Makes the newest `count` steps that can be taken back one step,
+    /// named `label`: what one action did in several commits is then
+    /// undone at once. [`made`](History::made) counts them as the one
+    /// step they now are. `false`, and nothing changes, when fewer than
+    /// `count` can be taken back or `count` is 0.
+    pub fn join_newest(&mut self, count: usize, label: impl Into<String>) -> bool {
+        if count == 0 || count > self.cursor {
+            return false;
+        }
+        let from = self.cursor - count;
+        let mut joined: Vec<_> = self.steps.drain(from..self.cursor).collect();
+        for step in &joined {
+            self.bytes = self.bytes.saturating_sub(step.cost);
+        }
+        let mut first = joined.remove(0);
+        for step in joined {
+            first.after = step.after;
+            first.commands.extend(step.commands);
+            first.selection_after = step.selection_after;
+            first.when = step.when;
+            first.key = step.key;
+        }
+        first.cost = S::diff(first.before.tables(), first.after.tables()).cost();
+        first.label = label.into();
+        self.bytes = self.bytes.saturating_add(first.cost);
+        self.steps.insert(from, first);
+        self.cursor = from + 1;
+        // A join is not a step to add a nudge to.
+        self.open = false;
+        self.made = self.made.saturating_sub(count as u64 - 1);
+        true
+    }
+
     /// The steps that can be taken back, the latest first.
     pub fn undo_steps(&self) -> impl Iterator<Item = &Step<S, C, Sel, K>> {
         self.steps.range(..self.cursor).rev()

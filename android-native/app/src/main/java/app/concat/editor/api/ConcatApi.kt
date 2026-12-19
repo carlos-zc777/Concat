@@ -145,7 +145,9 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun undo(path: String) = view(method("edit.undo").put("path", path))
     suspend fun redo(path: String) = view(method("edit.redo").put("path", path))
     /** Names the newest step undo would take back ("Quitar silencios"). */
-    suspend fun nameStep(path: String, label: String) = view(method("edit.name").put("path", path).put("label", label))
+    /** `edit.name`: the newest step named [label]; with [joined] over 1, that many of the newest made one step. */
+    suspend fun nameStep(path: String, label: String, joined: Int = 1) =
+        view(method("edit.name").put("path", path).put("label", label).apply { if (joined > 1) put("joined", joined) })
     suspend fun import(path: String, file: String) = view(method("media.import").put("path", path).put("file", file))
 
     suspend fun apply(path: String, command: JSONObject) =

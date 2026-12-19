@@ -304,6 +304,14 @@ impl Session {
         !label.is_empty() && self.history.rename_newest(label)
     }
 
+    /// Makes the newest `count` steps one step named `label`, as the
+    /// person asked for them: one undo takes all of them back. An empty
+    /// label, or fewer steps than `count`, changes nothing and is `false`.
+    pub fn join_steps(&mut self, count: usize, label: &str) -> bool {
+        let label = label.trim();
+        !label.is_empty() && self.history.join_newest(count, label)
+    }
+
     /// What undo would take back, step by step, the latest first: at most
     /// `limit` of them.
     pub fn undo_labels(&self, limit: usize) -> Vec<String> {
