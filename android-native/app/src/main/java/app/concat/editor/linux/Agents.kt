@@ -90,6 +90,13 @@ object Agents {
             talk = OPENCODE.let { Talk("$it \"\$CORTE_PEDIDO\"", "$it --session \"\$CORTE_SESION\" \"\$CORTE_PEDIDO\"", hopeless = Readers::opencodeSpent, read = Readers::opencode) },
         ),
         Agent(
+            "antigravity", "Antigravity CLI", "Google",
+            install = "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            // Only its terminal for now: how it is spoken to without one is not known yet.
+            command = "agy",
+            program = "agy",
+        ),
+        Agent(
             "grok", "Grok", "xAI",
             install = "curl -fsSL https://x.ai/cli/install.sh | bash",
             command = "grok",

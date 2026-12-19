@@ -314,7 +314,7 @@ enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE
 adb shell am force-stop $package
 adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke"; sleep 10
 tap IA; shot 3 agentes-lista
-list="OpenCode"; [ "$api" -ge 33 ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Grok"
+list="OpenCode"; [ "$api" -ge 33 ] && list="OpenCode|Claude Code|Codex|Gemini CLI|Antigravity CLI|Grok"
 IFS='|' read -ra wanted <<< "$list"
 for agent in "${wanted[@]}"; do
   began=$(date +%s); at=$(spot "$agent"); [ -n "$at" ] && adb shell input tap 930 "${at#* }"
@@ -325,7 +325,7 @@ done
 shot 1 agentes-instalados; says | tr '\n' ' '; echo
 adb shell input swipe 540 1900 540 900 400; sleep 1; tap Terminal; sleep 12; shot 1 terminal
 tap teclado; sleep 3; enter 'echo%shola'; shot 2 terminal-teclado; says | head -8
-enter 'for%sa%sin%sclaude%scodex%sgemini%sopencode%sgrok;%sdo%secho%s$a%s$(timeout%s60%s$a%s--version%s2>&1|head%s-1);%sdone'; sleep 60; shot 1 terminal-versiones; says | tail -12
+enter 'for%sa%sin%sclaude%scodex%sgemini%sopencode%sagy%sgrok;%sdo%secho%s$a%s$(timeout%s60%s$a%s--version%s2>&1|head%s-1);%sdone'; sleep 60; shot 1 terminal-versiones; says | tail -12
 enter 'clear;OPENCODE_CONFIG=/root/.corte/opencode.json%sopencode%smcp%slist'; sleep 25; shot 1 terminal-opencode; says | tail -12
 if [ "$api" -ge 33 ]; then
   enter 'clear;codex%smcp%slist'; sleep 8; shot 1 terminal-codex; says | tail -20; enter 'gemini%smcp%slist'; sleep 25; enter 'grok%smcp%sdoctor%scorte'; sleep 25; shot 1 terminal-otros; says | tail -30
@@ -399,6 +399,8 @@ tap 'Más opciones'; sleep 1; shot 1 chat-menu; tap 'Nueva conversación'; sleep
 # The rest have no account here: the chat says so, and leads to where one signs in.
 for agent in "${wanted[@]}"; do
   [ "$agent" = OpenCode ] && continue
+  # Only a terminal: no chat to say hola in.
+  [ "$agent" = "Antigravity CLI" ] && continue
   tap Atrás; sleep 2; go "$agent"; echo "chat of $agent:"; says | head -8
   send 'hola'; answered 24; keys_away; shot 1 "chat-${agent%% *}"; says | tail -14
   tap 'Entrar a mi cuenta'; shot 25 "cuenta-${agent%% *}"; says | head -12; tap Cerrar; sleep 3
