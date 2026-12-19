@@ -450,6 +450,9 @@ object Commands {
         op("clearClipKey").put("clipId", clipId).put("property", property).put("at", at)
 
     /** What fills the frame behind the lowest picture: `{"kind":"none"}`, `{"kind":"blur","amount":..}`, `{"kind":"color","color":"#rrggbb"}`. */
+    /** Whether a cut in the main lane moves the other lanes' clips after it by as much. */
+    fun setTimelineLinkage(timelineId: String, on: Boolean) = op("setTimelineLinkage").put("timelineId", timelineId).put("on", on)
+
     fun setTimelineBackground(timelineId: String, background: JSONObject) =
         op("setTimelineBackground").put("timelineId", timelineId).put("background", background)
 

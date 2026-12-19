@@ -165,7 +165,7 @@ class PausesViewModel(application: Application, private val path: String) : Andr
 
     fun cut(editor: EditorViewModel, lane: Lane, cuts: List<Pair<Clip, List<Pause>>>) {
         if (cuts.isEmpty()) return
-        editor.edit(t(R.string.phonePauses_title)) { api.apply(path, lane.command(cuts)) }
+        editor.edit(t(R.string.phonePauses_title)) { api.apply(path, lane.command(cuts, editor.ui.value.view)) }
         _ui.update { PausesUi(longerThan = it.longerThan) }
     }
 }

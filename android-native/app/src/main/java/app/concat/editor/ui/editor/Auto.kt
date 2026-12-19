@@ -434,7 +434,7 @@ class AutoViewModel(application: Application, private val path: String, private 
             val real = cuts.filter { it.second.isNotEmpty() }
             if (real.isEmpty()) return t(none)
             val seconds = real.sumOf { (_, pauses) -> pauses.sumOf { it.length } }
-            editor.editNow { api.apply(path, lane().command(real)) }
+            editor.editNow { api.apply(path, lane().command(real, editor.ui.value.view)) }
             return t(said, real.sumOf { it.second.size }, "%.1f".format(seconds))
         }
 

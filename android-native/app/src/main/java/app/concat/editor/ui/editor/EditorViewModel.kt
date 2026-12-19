@@ -911,7 +911,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 say(t(R.string.phoneFillers_hereNothing))
                 return@change null
             }
-            val done = apply(Commands.batch(pauseCommands(clip, cuts)))
+            val done = apply(withFollowers(view, laneOf(clip, view.clips).clips, cuts.map { it.start to it.end }, pauseCommands(clip, cuts)))
             if (!sound.clean) say(t(R.string.phoneFillers_hereJoined))
             val there = cuts.first().start
             _ui.update { it.copy(position = there) }

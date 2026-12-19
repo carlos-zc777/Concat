@@ -59,6 +59,7 @@ import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
+import app.concat.editor.api.ProjectView
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.objects
@@ -167,8 +168,13 @@ class Lane(val clips: List<Clip>) {
         if (pauses.isEmpty()) null else clip to pauses
     }
 
-    /** [cuts] made, the last clip first so the earlier ones' times hold, the lane closed up: one undo step. */
-    fun command(cuts: List<Pair<Clip, List<Pause>>>): JSONObject = Commands.batch(
+    /**
+     * [cuts] made, the last clip first so the earlier ones' times hold, the
+     * lane closed up, and what is on [view]'s other lanes - pictures, titles,
+     * captions, music - cut, shortened and moved up with it: one undo step.
+     */
+    fun command(cuts: List<Pair<Clip, List<Pause>>>, view: ProjectView? = null): JSONObject = withFollowers(
+        view, clips, cuts.flatMap { (_, pauses) -> pauses.map { it.start to it.end } },
         cuts.sortedByDescending { it.first.start }.flatMap { (clip, pauses) ->
             if (pauses.size == 1 && pauses[0].start <= clip.start + 1e-6 && pauses[0].end >= clip.end - 1e-6) listOf(Commands.removeClips(listOf(clip.id)))
             else pauseCommands(clip, pauses)
@@ -363,7 +369,7 @@ class FillersViewModel(application: Application, private val path: String) : And
 
     fun cut(editor: EditorViewModel, lane: Lane, cuts: List<Pair<Clip, List<Pause>>>, @StringRes label: Int = R.string.phoneFillers_title) {
         if (cuts.isEmpty()) return
-        editor.edit(t(label)) { api.apply(path, lane.command(cuts)) }
+        editor.edit(t(label)) { api.apply(path, lane.command(cuts, editor.ui.value.view)) }
         reset()
     }
 }
