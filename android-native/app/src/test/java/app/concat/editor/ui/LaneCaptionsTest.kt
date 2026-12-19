@@ -4,6 +4,7 @@ package app.concat.editor.ui
 
 import app.concat.editor.ui.editor.HeardWord
 import app.concat.editor.ui.editor.intoClip
+import app.concat.editor.ui.editor.keywordsOf
 import app.concat.editor.ui.editor.laneLines
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -37,5 +38,24 @@ class LaneCaptionsTest {
         assertEquals(3.0, intoClip(5.0, 2.0, 1.0), 1e-9)
         assertEquals(6.0, intoClip(5.0, 2.0, 2.0), 1e-9)
         assertEquals(3.0, intoClip(5.0, 2.0, 0.0), 1e-9)
+    }
+
+    @Test
+    fun theStrongestWordOfALineIsItsKeyword() {
+        assertEquals(setOf(3), keywordsOf("esto cuesta solo 500 pesos".split(" ")))
+        assertEquals(setOf(2), keywordsOf("y eso nunca pasa".split(" ")))
+        assertEquals(setOf(2), keywordsOf("lo dijo Messi ayer".split(" ")))
+    }
+
+    @Test
+    fun aPlainLineHasNone() {
+        assertEquals(emptySet<Int>(), keywordsOf("y lo que pasa es que".split(" ")))
+        assertEquals(emptySet<Int>(), keywordsOf("Hola a todos".split(" ")))
+    }
+
+    @Test
+    fun aLongLineMayHaveTwo() {
+        val words = "en 1990 nadie sabía que el secreto estaba ahí".split(" ")
+        assertEquals(setOf(1, 2), keywordsOf(words))
     }
 }

@@ -49,3 +49,6 @@ color = "#ffffff"
 outline = "#000000"
 outline_width = 0.005
 shadow = true
+
+[words.keyword]
+color = "#ffd60a"

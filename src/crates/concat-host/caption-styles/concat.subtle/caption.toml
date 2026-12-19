@@ -52,3 +52,6 @@ plate = "#00000099"
 
 [words.other_line]
 opacity = 0.55
+
+[words.keyword]
+color = "#ffd60a"

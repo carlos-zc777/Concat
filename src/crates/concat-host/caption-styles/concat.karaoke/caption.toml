@@ -53,3 +53,6 @@ shadow = true
 
 [words.upcoming]
 opacity = 0.45
+
+[words.keyword]
+color = "#ffd60a"

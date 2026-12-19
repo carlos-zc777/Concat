@@ -82,6 +82,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** The languages offered; null is "find it by ear". */
@@ -101,6 +102,17 @@ private val CAPTION_STYLE_NAMES: Map<String, Int> = mapOf(
     "captionStyle.subtle" to R.string.captionStyle_subtle, "captionStyle.karaoke" to R.string.captionStyle_karaoke,
     "captionStyle.flash" to R.string.captionStyle_flash,
 )
+
+/** [segment] with its strongest words marked as keywords ([keywordsOf]), where its words are timed. */
+internal fun withKeywords(segment: CaptionSegment): CaptionSegment {
+    val words = segment.words ?: return segment
+    val list = (0 until words.length()).mapNotNull { words.optJSONObject(it) }
+    val picked = keywordsOf(list.map { it.optString("text") })
+    if (picked.isEmpty()) return segment
+    val marked = JSONArray()
+    list.forEachIndexed { index, word -> marked.put(JSONObject(word.toString()).apply { if (index in picked) put("keyword", true) }) }
+    return segment.copy(words = marked)
+}
 
 /** Words on screen: the style's own layout, or one of three laid over it, as `captions.place`'s `layout`. */
 val CAPTION_LAYOUTS: List<Pair<String, Int>> = listOf(
@@ -133,6 +145,8 @@ data class CaptionsUi(
     /** Where [heardIn] starts on the timeline and how fast it plays, to show each line's time. */
     val origin: Double = 0.0,
     val speed: Double = 1.0,
+    /** The strongest word of each line drawn in the style's keyword colour. */
+    val keywords: Boolean = true,
 )
 
 /**
@@ -189,6 +203,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseLanguage(code: String?) = _ui.update { it.copy(language = code) }
     fun chooseLayout(value: String) = _ui.update { it.copy(layout = value) }
     fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
+    fun chooseKeywords(on: Boolean) = _ui.update { it.copy(keywords = on) }
     fun dismissError() = _ui.update { it.copy(error = null) }
 
     /** The clips of the project last seen, to find a clip's lane and where it is. */
@@ -296,7 +311,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun place(editor: EditorViewModel, done: () -> Unit) {
         val now = _ui.value
         val clip = now.heardIn ?: now.clipId ?: return
-        val segments = now.segments.filter { it.text.isNotBlank() }
+        val segments = now.segments.filter { it.text.isNotBlank() }.map { if (now.keywords) withKeywords(it) else it }
         if (segments.isEmpty()) return
         editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, "bottom", "medium", now.style, captionLayout(now.layout)) }
         _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList(), heardIn = null) }
@@ -374,6 +389,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     }
                     SectionLabel(stringResource(R.string.textPanel_style))
                     CaptionStyleCards(ui.styles, ui.style, captions::chooseStyle)
+                    SwitchRow(stringResource(R.string.phoneCaptions_keywords), ui.keywords, captions::chooseKeywords, note = stringResource(R.string.phoneCaptions_keywordsNote))
                     SectionLabel(stringResource(R.string.captions_wordsOnScreen))
                     ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { stringResource(it.second) }) { captions.chooseLayout(it.first) }
                     Button(

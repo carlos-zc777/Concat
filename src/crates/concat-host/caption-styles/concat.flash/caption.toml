@@ -54,6 +54,9 @@ outline = "#000000"
 outline_width = 0.008
 shadow = true
 
+[words.keyword]
+color = "#ffd60a"
+
 [motion]
 kind = "pop"
 seconds = 0.12

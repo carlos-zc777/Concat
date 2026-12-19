@@ -583,6 +583,8 @@
   "phoneCaptions.dutch": "Neerlandés",
   "phoneCaptions.english": "Inglés",
   "phoneCaptions.german": "Alemán",
+  "phoneCaptions.keywords": "Resaltar palabras clave",
+  "phoneCaptions.keywordsNote": "Números, nombres y palabras fuertes en otro color, una o dos por línea.",
   "phoneCaptions.korean": "Coreano",
   "phoneCaptions.linesHeard": "Se oyeron {0} líneas. Corrige lo que haga falta antes de colocarlas.",
   "phoneCaptions.noSound": "Añade primero un vídeo o un sonido con voz.",

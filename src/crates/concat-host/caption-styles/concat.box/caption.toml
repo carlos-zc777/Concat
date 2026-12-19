@@ -53,6 +53,9 @@ outline_width = 0.003
 [words.spoken]
 plate = "#8b5cf6"
 
+[words.keyword]
+color = "#ffd60a"
+
 [motion]
 kind = "rise"
 seconds = 0.12

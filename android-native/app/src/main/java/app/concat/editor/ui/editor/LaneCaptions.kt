@@ -38,3 +38,45 @@ internal fun laneLines(words: List<HeardWord>, pause: Double = 0.7, longest: Dou
 
 /** A moment on the timeline as seconds into the sound of a clip that starts at [origin] and plays at [speed]. */
 internal fun intoClip(at: Double, origin: Double, speed: Double): Double = (at - origin) * (if (speed > 0.0) speed else 1.0)
+
+/** Words that carry a line in a short: highlighted where they are said. */
+private val STRONG = setOf(
+    "nunca", "siempre", "gratis", "secreto", "increible", "peligro", "peligroso", "dinero", "millones", "millon", "mejor", "peor",
+    "nadie", "verdad", "error", "importante", "rapido", "facil", "nuevo", "prohibido", "miedo", "muerte", "record",
+    "imposible", "unico", "gigante", "enorme", "mortal", "misterio", "terror",
+    "never", "always", "free", "secret", "amazing", "danger", "dangerous", "money", "million", "millions", "best", "worst", "nobody",
+    "everything", "truth", "mistake", "important", "fast", "easy", "new", "banned", "fear", "death", "impossible", "huge",
+    "deadly", "mystery",
+)
+
+/** Words that never are: the small ones every sentence has. */
+private val SMALL = setOf(
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "a", "en", "y", "o", "que", "es", "se", "lo", "por",
+    "con", "para", "su", "sus", "mi", "tu", "no", "si", "pero", "como", "mas", "muy", "ya", "este", "esta", "eso", "esto", "eh", "pues",
+    "the", "a", "an", "of", "to", "in", "and", "or", "is", "it", "that", "this", "for", "on", "with", "as", "but", "so", "uh", "um",
+)
+
+/**
+ * Which of a line's [words] to highlight: one (two in a line of eight or
+ * more), the strongest - a number, a word from [STRONG], a name in the
+ * middle of a sentence, a long word - and none where nothing stands out.
+ */
+internal fun keywordsOf(words: List<String>): Set<Int> {
+    fun score(index: Int): Int {
+        val raw = words[index].trim()
+        val bare = plain(raw).trim { !it.isLetterOrDigit() }
+        if (bare.isEmpty() || bare in SMALL) return 0
+        var points = 0
+        if (bare.any(Char::isDigit)) points += 3
+        if (bare in STRONG) points += 3
+        val letters = raw.trimStart { !it.isLetterOrDigit() }
+        val sentenceStart = index == 0 || words[index - 1].trim().let { it.endsWith(".") || it.endsWith("?") || it.endsWith("!") }
+        if (letters.firstOrNull()?.isUpperCase() == true && !sentenceStart) points += 2
+        if (bare.length >= 8) points += 1
+        return points
+    }
+    val most = if (words.size >= 8) 2 else 1
+    return words.indices.map { it to score(it) }.filter { it.second >= 2 }
+        .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first })
+        .take(most).map { it.first }.toSet()
+}
