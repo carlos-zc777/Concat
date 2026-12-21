@@ -552,8 +552,9 @@ impl Api {
                 clip_id,
                 model,
                 language,
+                words,
             } => Ok(Reply::Started(
-                self.transcribe(&path, &clip_id, model, language)?,
+                self.transcribe(&path, &clip_id, model, language, words)?,
             )),
             Request::CaptionsPlace {
                 path,
@@ -684,8 +685,9 @@ impl Api {
                 clip_id,
                 model,
                 language,
+                words,
             } => Ok(Reply::Started(
-                self.find_fillers(&path, &clip_id, &then, model, language)?,
+                self.find_fillers(&path, &clip_id, &then, model, language, words)?,
             )),
             Request::SoundAround { path, clip_id, at } => {
                 Ok(Reply::Sound(self.sound_around(&path, &clip_id, at)?))
@@ -1308,6 +1310,7 @@ impl Api {
         clip_id: &str,
         model: String,
         language: Option<String>,
+        words: Option<String>,
     ) -> Result<Started, ApiError> {
         let (request, project_path) = {
             let session = self.session(path)?;
@@ -1325,6 +1328,7 @@ impl Api {
                     .then_some(language)
                     .flatten(),
                 model_id: model,
+                words,
             };
             (request, session.path().to_owned())
         };
@@ -1400,6 +1404,7 @@ impl Api {
         then: &[String],
         model: String,
         language: String,
+        words: Option<String>,
     ) -> Result<Started, ApiError> {
         let (request, pieces, project_path) = {
             let session = self.session(path)?;
@@ -1430,6 +1435,7 @@ impl Api {
                 window: clip.duration * clip.speed,
                 language: Some(language),
                 model_id: model,
+                words,
             };
             (request, pieces, session.path().to_owned())
         };

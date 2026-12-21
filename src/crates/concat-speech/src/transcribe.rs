@@ -178,9 +178,10 @@ struct KnownModel {
 
 /// The models the settings panel offers, fastest first.
 ///
-/// All from the official `ggerganov/whisper.cpp` conversions. Nothing bigger
-/// than `small`: `medium` is 1.5 GB and minutes-per-minute on CPU, which is
-/// the opposite of what this feature is for.
+/// All from the official `ggerganov/whisper.cpp` conversions. The largest is
+/// large-v3-turbo, quantised: over 48 Spanish clips (FLEURS es_419) it got
+/// 2.3 % of the words wrong where `small` got 5.2 % and `base` 11.2 %, at
+/// seven times `small`'s time on a CPU. `medium` is 1.5 GB and no better.
 const KNOWN_MODELS: &[KnownModel] = &[
     KnownModel {
         id: "tiny.en",
@@ -228,6 +229,14 @@ const KNOWN_MODELS: &[KnownModel] = &[
         blurb: "Best quality offered, any language.",
         approx_bytes: 487_601_967,
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+        english_only: false,
+    },
+    KnownModel {
+        id: "large-v3-turbo-q5_0",
+        label: "Large (Multilingual)",
+        blurb: "Half the mistakes of Small, any language; about seven times slower.",
+        approx_bytes: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         english_only: false,
     },
 ];
@@ -885,6 +894,32 @@ pub struct TranscribeRequest {
     /// English-only model hears English whatever this says.
     #[serde(default)]
     pub language: Option<String>,
+    /// Words the person says will come up - names, terms - separated by
+    /// commas: whisper is shown them first, so it leans to them. See
+    /// [`shown`].
+    #[serde(default)]
+    pub words: Option<String>,
+}
+
+/// The longest line of [`TranscribeRequest::words`] whisper is shown, in
+/// characters: it reads 224 tokens at most, and keeps the last of more.
+const SHOWN: usize = 400;
+
+/// `words` as the line whisper is shown before it listens; none when there
+/// is nothing in them.
+fn shown(words: Option<&str>) -> Option<String> {
+    let mut line = String::new();
+    let split = |c: char| matches!(c, ',' | ';' | '\n' | '\r' | '\0');
+    for word in words?.split(split).map(str::trim).filter(|w| !w.is_empty()) {
+        if line.chars().count() + word.chars().count() + 2 > SHOWN {
+            break;
+        }
+        if !line.is_empty() {
+            line.push_str(", ");
+        }
+        line.push_str(word);
+    }
+    (!line.is_empty()).then(|| line + ".")
 }
 
 /// What [`Transcriber::voice`] heard.
@@ -1291,6 +1326,9 @@ impl Transcriber {
         // lays whisper's captions the way every other recogniser's are.
         params.set_token_timestamps(true);
         params.set_suppress_blank(true);
+        if let Some(line) = shown(request.words.as_deref()) {
+            params.set_initial_prompt(&line);
+        }
         // Non-speech tokens are left to whisper: "[Music]", "(tepuk
         // tangan)" and "♪" are how it says what it hears is not words,
         // and `keep_segment` drops those lines. Suppressed
@@ -1487,6 +1525,7 @@ impl Transcriber {
             "base" => DtwModelPreset::Base,
             "small.en" => DtwModelPreset::SmallEn,
             "small" => DtwModelPreset::Small,
+            "large-v3-turbo-q5_0" => DtwModelPreset::LargeV3Turbo,
             other => return Err(format!("the model {other} does not time its words").into()),
         };
         let path = model_file(dirs, &request.model_id)?;
@@ -1503,7 +1542,15 @@ impl Transcriber {
             window: request.window,
         };
         let pieces: Vec<Stretch> = std::iter::once(first).chain(then.iter().cloned()).collect();
-        if let Some((found, said)) = self.heard.answer(&request.model_id, language, &pieces) {
+        // The words to lean to come before each window in place of the
+        // fillers' line, and what was heard with them is kept apart.
+        let line = shown(request.words.as_deref());
+        let prompt = line.as_deref().unwrap_or(lexicon.prompt);
+        let heard_as = match &line {
+            Some(line) => format!("{language} {line}"),
+            None => language.to_owned(),
+        };
+        if let Some((found, said)) = self.heard.answer(&request.model_id, &heard_as, &pieces) {
             log::info!(
                 "fillers: {} of {} word(s), already heard",
                 found.len(),
@@ -1598,7 +1645,7 @@ impl Transcriber {
             params.set_token_timestamps(true);
             params.set_suppress_blank(true);
             params.set_no_context(true);
-            params.set_initial_prompt(lexicon.prompt);
+            params.set_initial_prompt(prompt);
             // SAFETY: as in `run`: `cancel` lives until `full` has returned.
             unsafe {
                 params.set_abort_callback(Some(abort_when_set));
@@ -1651,7 +1698,7 @@ impl Transcriber {
             found.iter().filter(|filler| filler.clean).count(),
         );
         self.heard
-            .keep(&request.model_id, language, &pieces, &found, &said);
+            .keep(&request.model_id, &heard_as, &pieces, &found, &said);
         Ok((found, said))
     }
 
@@ -2318,6 +2365,57 @@ mod tests {
         assert!(!timed_well(&stuck, "a a"), "all at one moment");
     }
 
+    #[test]
+    fn the_words_shown_are_one_tidy_line() {
+        assert_eq!(shown(None), None);
+        assert_eq!(shown(Some(" ,\n; ")), None);
+        assert_eq!(
+            shown(Some("hormigas,  Tikal\nQuetzaltenango;")).as_deref(),
+            Some("hormigas, Tikal, Quetzaltenango.")
+        );
+        let many = vec!["palabra"; 200].join(",");
+        let line = shown(Some(&many)).expect("a line");
+        assert!(line.len() <= SHOWN && line.ends_with("palabra."));
+        assert!(!shown(Some("a\0b")).expect("a line").contains('\0'));
+    }
+
+    /// Prints the words of a file heard as a cut lane is, with the words to
+    /// lean to: `CONCAT_CAPTION_FILE=talk.wav CONCAT_CAPTION_MODEL=small
+    /// CONCAT_CAPTION_WORDS=hormigas cargo test -p concat-speech --
+    /// --ignored --nocapture words_of_a_lane`.
+    #[test]
+    #[ignore = "needs a downloaded model and a file to hear"]
+    fn words_of_a_lane() {
+        let path = std::env::var("CONCAT_CAPTION_FILE").expect("CONCAT_CAPTION_FILE");
+        let window: f64 = std::env::var("CONCAT_CAPTION_SECONDS")
+            .expect("CONCAT_CAPTION_SECONDS")
+            .parse()
+            .expect("seconds");
+        let (_, said) = Transcriber::new()
+            .fillers(
+                &AppDirs::locate().expect("app dirs"),
+                &TranscribeRequest {
+                    path,
+                    audio_stream: None,
+                    source_start: 0.0,
+                    window,
+                    model_id: std::env::var("CONCAT_CAPTION_MODEL").expect("CONCAT_CAPTION_MODEL"),
+                    language: Some("es".to_owned()),
+                    words: std::env::var("CONCAT_CAPTION_WORDS").ok(),
+                },
+                &[],
+                |_| {},
+            )
+            .expect("hears");
+        assert!(!said.is_empty());
+        let mut last = 0.0;
+        for word in &said {
+            println!("{:7.2} {:7.2}  {}", word.start, word.end, word.text);
+            assert!(word.start >= last - 0.5 && word.end <= window + 0.5);
+            last = word.start;
+        }
+    }
+
     /// Prints the captions a downloaded model makes of a file, for timing
     /// them by hand against the speech: `CONCAT_CAPTION_FILE=talk.wav
     /// CONCAT_CAPTION_MODEL=base.en cargo test -p concat-speech --
@@ -2344,6 +2442,7 @@ mod tests {
                     window,
                     model_id,
                     language: std::env::var("CONCAT_CAPTION_LANGUAGE").ok(),
+                    words: None,
                 },
                 |_| {},
             )
@@ -2451,6 +2550,7 @@ mod tests {
             window: 1.0,
             model_id: model.to_owned(),
             language: None,
+            words: None,
         };
         (scratch, dirs, request)
     }
@@ -3008,6 +3108,7 @@ mod real_audio {
             model_id: std::env::var("CONCAT_TRANSCRIBE_MODEL")
                 .unwrap_or_else(|_| "tiny.en".to_owned()),
             language: None,
+            words: None,
         };
         let started = std::time::Instant::now();
         // CONCAT_TRANSCRIBE_CPU keeps whisper off the GPU, as it runs on

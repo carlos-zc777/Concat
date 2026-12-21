@@ -257,6 +257,10 @@ pub enum Request {
         /// absent. An English-only model ignores it.
         #[serde(default)]
         language: Option<String>,
+        /// Words that will come up (names, terms), separated by commas: the
+        /// model leans to them.
+        #[serde(default)]
+        words: Option<String>,
     },
     /// Puts heard words on the timeline as captions over their clip, each
     /// a title where it was said, its words timed: one undo step. Where
@@ -565,6 +569,10 @@ pub enum Request {
         /// then runs on through them, each clip its sound's length.
         #[serde(default)]
         then: Vec<String>,
+        /// Words that will come up (names, terms), separated by commas: the
+        /// model leans to them, and writes fewer of the fillers.
+        #[serde(default)]
+        words: Option<String>,
     },
     /// The one sound at or just before a moment of a clip - a filler the
     /// search let through, pointed at with the playhead - and where to cut

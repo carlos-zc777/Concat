@@ -2,6 +2,8 @@
 
 ## 2.6.1
 - Los subtítulos eligen solos el mejor modelo de voz que tengas descargado; antes empezaban con el más rápido, que es el que más falla.
+- Modelo nuevo de subtítulos, **Muy preciso**: en nuestra medición con 48 grabaciones en español falló la mitad que Preciso, aunque tarda unas 7 veces más. Es opcional y pesa 574 MB.
+- Campo "Palabras de este video" en Subtítulos, para nombres y palabras difíciles.
 - Los avisos de versiones nuevas y los enlaces apuntan a la casa nueva de Corte: github.com/Crx140/Corte.
 
 ## 2.6

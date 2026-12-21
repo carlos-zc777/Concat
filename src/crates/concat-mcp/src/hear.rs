@@ -189,6 +189,7 @@ fn start(
         model: model.to_owned(),
         language: language.to_owned(),
         then: ids.collect(),
+        words: None,
     })?;
     let job = started
         .get("job")

@@ -218,9 +218,10 @@ class ConcatApi(val engine: EngineBridge) {
     // -- captions --
 
     /** Starts hearing [clipId]; the job's name. Its words come in `captions.done`. */
-    suspend fun captionsTranscribe(path: String, clipId: String, model: String, language: String?): String {
+    suspend fun captionsTranscribe(path: String, clipId: String, model: String, language: String?, words: String = ""): String {
         val request = method("captions.transcribe").put("path", path).put("clipId", clipId).put("model", model)
         if (!language.isNullOrBlank()) request.put("language", language)
+        if (words.isNotBlank()) request.put("words", words)
         return (request(request) as JSONObject).getString("job")
     }
 
@@ -345,10 +346,10 @@ class ConcatApi(val engine: EngineBridge) {
     }
 
     /** Starts hearing [clipId] for filler words; the job's name. `fillers.done` then lists them. */
-    suspend fun fillersFind(path: String, clipId: String, model: String, language: String, then: List<String> = emptyList()): String =
+    suspend fun fillersFind(path: String, clipId: String, model: String, language: String, then: List<String> = emptyList(), words: String = ""): String =
         (request(
             method("fillers.find").put("path", path).put("clipId", clipId).put("model", model).put("language", language)
-                .put("then", JSONArray().apply { then.forEach { put(it) } }),
+                .put("then", JSONArray().apply { then.forEach { put(it) } }).apply { if (words.isNotBlank()) put("words", words) },
         ) as JSONObject).getString("job")
 
     /** The one sound at or just before [at] seconds into [clipId]'s own sound, and where to cut it; none where nothing is said there. */

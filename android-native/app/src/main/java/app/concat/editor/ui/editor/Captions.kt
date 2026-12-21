@@ -147,6 +147,8 @@ data class CaptionsUi(
     val speed: Double = 1.0,
     /** The strongest word of each line drawn in the style's keyword colour. */
     val keywords: Boolean = true,
+    /** Names and terms of this video the model should lean to, separated by commas. */
+    val words: String = "",
 )
 
 /**
@@ -165,7 +167,11 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     private val hearing = Waiter(api, "fillers", viewModelScope)
     private var laneJob: kotlinx.coroutines.Job? = null
 
+    /** Each project's own words, kept for the next time its captions are made. */
+    private val wordsKept = application.getSharedPreferences("app.corte.words", android.content.Context.MODE_PRIVATE)
+
     init {
+        _ui.update { it.copy(words = wordsKept.getString(path, "").orEmpty()) }
         viewModelScope.launch { api.rawEvents.collect { tracker.offer(it) } }
         viewModelScope.launch {
             val language = getApplication<Application>().resources.configuration.locales[0].toLanguageTag()
@@ -204,6 +210,11 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseLayout(value: String) = _ui.update { it.copy(layout = value) }
     fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
     fun chooseKeywords(on: Boolean) = _ui.update { it.copy(keywords = on) }
+    fun writeWords(value: String) {
+        val kept = value.take(400)
+        _ui.update { it.copy(words = kept) }
+        wordsKept.edit().putString(path, kept).apply()
+    }
     fun dismissError() = _ui.update { it.copy(error = null) }
 
     /** The clips of the project last seen, to find a clip's lane and where it is. */
@@ -225,12 +236,13 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val lane = laneOf(clips.firstOrNull { it.id == clip }, clips).let { found -> Lane(found.clips.filter { !it.muted }) }
         val phone = getApplication<Application>().resources.configuration.locales[0].language
         val language = (now.language ?: phone).takeIf { it == "es" || it == "en" }
-        if (lane.clips.size > 1 && language != null) return transcribeLane(lane, model, language)
+        // The lane's way shows the model the words before every half minute; the other, only at the start.
+        if (lane.clips.isNotEmpty() && (lane.clips.size > 1 || now.words.isNotBlank()) && language != null) return transcribeLane(lane, model, language, now.words)
         _ui.update { it.copy(step = CaptionsStep.Hearing, stage = "starting", fraction = 0f, error = null) }
         tracker.expect()
         viewModelScope.launch {
             try {
-                tracker.start(api.captionsTranscribe(path, clip, model, now.language))
+                tracker.start(api.captionsTranscribe(path, clip, model, now.language, now.words))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -240,13 +252,13 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         }
     }
 
-    private fun transcribeLane(lane: Lane, model: String, language: String) {
+    private fun transcribeLane(lane: Lane, model: String, language: String, words: String) {
         val first = lane.clips.first()
         _ui.update { it.copy(step = CaptionsStep.Hearing, stage = "starting", fraction = 0f, error = null) }
         laneJob = viewModelScope.launch {
             try {
                 val event = hearing.run({ event -> _ui.update { it.copy(stage = "transcribing", fraction = event.optDouble("fraction", 0.0).toFloat()) } }) {
-                    api.fillersFind(path, first.id, model, language, lane.clips.drop(1).map { it.id })
+                    api.fillersFind(path, first.id, model, language, lane.clips.drop(1).map { it.id }, words)
                 }
                 val (_, said) = heardOf(event)
                 val heard = said.map { HeardWord(lane.timeline(it.start), lane.timeline(it.end), it.text, it.filler) }
@@ -388,6 +400,15 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                             captions.chooseLanguage(it.first)
                         }
                     }
+                    OutlinedTextField(
+                        value = ui.words,
+                        onValueChange = captions::writeWords,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(R.string.phoneCaptions_words)) },
+                        placeholder = { Text(stringResource(R.string.phoneCaptions_wordsHint)) },
+                        supportingText = { Text(stringResource(R.string.phoneCaptions_wordsNote)) },
+                        maxLines = 3,
+                    )
                     SectionLabel(stringResource(R.string.textPanel_style))
                     CaptionStyleCards(ui.styles, ui.style, captions::chooseStyle)
                     SwitchRow(stringResource(R.string.phoneCaptions_keywords), ui.keywords, captions::chooseKeywords, note = stringResource(R.string.phoneCaptions_keywordsNote))
