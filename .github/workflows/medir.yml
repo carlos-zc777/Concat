@@ -1,0 +1,27 @@
+name: Medir traducción al inglés
+on:
+  push:
+    branches: [prueba-medir-tr]
+permissions:
+  contents: read
+jobs:
+  medir:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [base, small, large-v3-turbo-q5_0, medium-q5_0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get install -y -q ffmpeg > /dev/null; pip install -q sacrebleu
+          git clone -q --depth 1 -b v1.8.2 https://github.com/ggml-org/whisper.cpp
+          cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build whisper.cpp/build -j4 --target whisper-cli > /dev/null
+          f=https://huggingface.co/datasets/google/fleurs/resolve/main/data
+          curl -sfL --retry 5 $f/es_419/test.tsv -o test.tsv
+          curl -sfL --retry 5 $f/en_us/test.tsv -o en.tsv
+          curl -sfL --retry 5 $f/es_419/audio/test.tar.gz | tar xz
+          curl -sfL --retry 5 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${{ matrix.model }}.bin -o m.bin
+      - run: python3 medir.py ${{ matrix.model }}
