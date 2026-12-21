@@ -23,7 +23,9 @@ if [ -f /tmp/mul.mp4 ]; then
   }
   open_captions() {
     adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/smoke" > /dev/null; sleep 10
-    tool Subtítulos; sleep 3
+    # Far along the bar, past where `tool` looks.
+    for _ in $(seq 1 12); do [ -n "$(spot Subtítulos)" ] && break; adb shell input swipe 900 2226 400 2226 400; sleep 1; done
+    tap Subtítulos; sleep 3
   }
   open_captions; shot 1 letras-panel; echo "letras models: $(says | grep -E 'preciso|Preciso|Normal|Rápido' | tr '\n' '|')"
   # The words of this video, written once and kept for the next time.
