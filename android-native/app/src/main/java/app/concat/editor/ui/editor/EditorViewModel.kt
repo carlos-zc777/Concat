@@ -1190,7 +1190,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 ?.let { view = apply(Commands.splitClips(listOf(it.id), until)) }
             val pieces = view.clips.filter { it.trackId == main.trackId && picture(it) && it.start >= main.start - 0.01 && it.start < until - 0.05 }
             fun size(clip: Clip) = view.media.firstOrNull { it.id == clip.mediaId }?.let { it.width to it.height } ?: (0 to 0)
-            fun place(id: String, at: Placement) = listOf(
+            fun place(id: String, at: PanePlace) = listOf(
                 Commands.updateClip(id, JSONObject().put("crop", at.crop())),
                 Commands.setClipTransform(id, at.scale, at.offsetX, at.offsetY, 0.0),
             )

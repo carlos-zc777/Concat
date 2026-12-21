@@ -2,7 +2,7 @@
 
 package app.concat.editor.ui
 
-import app.concat.editor.ui.editor.Placement
+import app.concat.editor.ui.editor.PanePlace
 import app.concat.editor.ui.editor.REACTION_SIZE
 import app.concat.editor.ui.editor.cropTo
 import app.concat.editor.ui.editor.reactionPlacement
@@ -13,7 +13,7 @@ import org.junit.Test
 
 class LayoutsTest {
     /** Where the engine draws [at] in a frame: left, top, right, bottom in pixels. What is left of the crop is fitted whole, then scaled. */
-    private fun drawn(size: Pair<Int, Int>, at: Placement, w: Int, h: Int): List<Double> {
+    private fun drawn(size: Pair<Int, Int>, at: PanePlace, w: Int, h: Int): List<Double> {
         val cw = size.first * (1 - at.left - at.right)
         val ch = size.second * (1 - at.top - at.bottom)
         val fit = minOf(w / cw, h / ch) * at.scale
@@ -50,5 +50,5 @@ class LayoutsTest {
     }
 
     @Test
-    fun a_file_of_unknown_size_is_not_cropped() = assertEquals(Placement(), cropTo(0, 0, 1.0))
+    fun a_file_of_unknown_size_is_not_cropped() = assertEquals(PanePlace(), cropTo(0, 0, 1.0))
 }

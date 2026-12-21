@@ -38,7 +38,7 @@ enum class Layout(val title: Int, val explain: Int) {
  * (shares of the frame), as `setClipTransform` and `updateClip`'s `crop`
  * take them. The engine fits what is left after the crop.
  */
-data class Placement(
+data class PanePlace(
     val left: Double = 0.0,
     val top: Double = 0.0,
     val right: Double = 0.0,
@@ -51,15 +51,15 @@ data class Placement(
 }
 
 /** The crop that leaves the middle of a [width]×[height] picture in the shape [aspect] (width over height). */
-internal fun cropTo(width: Int, height: Int, aspect: Double): Placement {
-    if (width <= 0 || height <= 0 || aspect <= 0.0) return Placement()
+internal fun cropTo(width: Int, height: Int, aspect: Double): PanePlace {
+    if (width <= 0 || height <= 0 || aspect <= 0.0) return PanePlace()
     val own = width.toDouble() / height
     return if (own > aspect) {
         val side = (1.0 - aspect / own) / 2
-        Placement(left = side, right = side)
+        PanePlace(left = side, right = side)
     } else {
         val side = (1.0 - own / aspect) / 2
-        Placement(top = side, bottom = side)
+        PanePlace(top = side, bottom = side)
     }
 }
 
@@ -73,7 +73,7 @@ internal fun splitsAcross(frameWidth: Int, frameHeight: Int): Boolean = frameHei
  * are one above the other, so the fitted picture is the frame's width and
  * half its height, and the other way round: scale 1 either way.
  */
-internal fun splitPlacements(frameWidth: Int, frameHeight: Int, first: Pair<Int, Int>, second: Pair<Int, Int>): Pair<Placement, Placement> {
+internal fun splitPlacements(frameWidth: Int, frameHeight: Int, first: Pair<Int, Int>, second: Pair<Int, Int>): Pair<PanePlace, PanePlace> {
     val across = splitsAcross(frameWidth, frameHeight)
     val half = if (across) frameWidth * 2.0 / frameHeight else frameWidth / (frameHeight * 2.0)
     fun place(size: Pair<Int, Int>, sign: Double) = cropTo(size.first, size.second, half).let {
@@ -94,7 +94,7 @@ internal const val REACTION_MARGIN = 0.05
  * (the apps' buttons and words are low and on the right). A square fits to
  * the frame's shorter side, so its scale is that share.
  */
-internal fun reactionPlacement(frameWidth: Int, frameHeight: Int, face: Pair<Int, Int>): Placement {
+internal fun reactionPlacement(frameWidth: Int, frameHeight: Int, face: Pair<Int, Int>): PanePlace {
     val short = minOf(frameWidth, frameHeight).toDouble()
     val reach = short * (REACTION_MARGIN + REACTION_SIZE / 2)
     return cropTo(face.first, face.second, 1.0).copy(
