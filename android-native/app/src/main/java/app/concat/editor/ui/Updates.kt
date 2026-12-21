@@ -20,9 +20,9 @@ data class NewVersion(val version: String, val notes: String, val page: String)
  * itself: the person is taken to the page.
  */
 object Updates {
-    private const val LATEST = "https://api.github.com/repos/carlos-zc777/Concat/releases/latest"
+    private const val LATEST = "https://api.github.com/repos/Crx140/Corte/releases/latest"
     /** Only a page of this project is ever opened, whatever the answer says. */
-    private const val PAGES = "https://github.com/carlos-zc777/Concat/releases/"
+    private const val PAGES = "https://github.com/Crx140/Corte/releases/"
     private const val DAY = 24 * 60 * 60 * 1000L
 
     private fun prefs(context: Context) = context.getSharedPreferences("app.corte.updates", Context.MODE_PRIVATE)

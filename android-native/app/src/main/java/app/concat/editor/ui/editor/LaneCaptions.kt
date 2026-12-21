@@ -36,6 +36,17 @@ internal fun laneLines(words: List<HeardWord>, pause: Double = 0.7, longest: Dou
     return out
 }
 
+/**
+ * The downloaded model that hears [language] best, to start from: the biggest
+ * one, since each size up gets more words right. The list runs from the
+ * fastest, which is the one that misses most. English-only models are left
+ * for English, or for when there is no other.
+ */
+internal fun bestTranscriber(models: List<app.concat.editor.api.ModelInfo>, language: String): app.concat.editor.api.ModelInfo? {
+    val ready = models.filter { it.downloaded }
+    return ready.filter { language == "en" || !it.englishOnly }.maxByOrNull { it.sizeBytes } ?: ready.maxByOrNull { it.sizeBytes }
+}
+
 /** A moment on the timeline as seconds into the sound of a clip that starts at [origin] and plays at [speed]. */
 internal fun intoClip(at: Double, origin: Double, speed: Double): Double = (at - origin) * (if (speed > 0.0) speed else 1.0)
 

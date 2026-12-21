@@ -2,7 +2,9 @@
 
 package app.concat.editor.ui
 
+import app.concat.editor.api.ModelInfo
 import app.concat.editor.ui.editor.HeardWord
+import app.concat.editor.ui.editor.bestTranscriber
 import app.concat.editor.ui.editor.intoClip
 import app.concat.editor.ui.editor.keywordsOf
 import app.concat.editor.ui.editor.laneLines
@@ -57,5 +59,17 @@ class LaneCaptionsTest {
     fun aLongLineMayHaveTwo() {
         val words = "en 1990 nadie sabía que el secreto estaba ahí".split(" ")
         assertEquals(setOf(1, 2), keywordsOf(words))
+    }
+
+    private fun model(id: String, size: Long, english: Boolean, ready: Boolean) = ModelInfo(id, id, "", "", english, size, ready)
+
+    @Test
+    fun captionsStartFromTheBestModelDownloaded() {
+        val all = listOf(model("tiny.en", 77, true, true), model("tiny", 77, false, true), model("small.en", 488, true, true), model("small", 487, false, true))
+        assertEquals("small", bestTranscriber(all, "es")?.id)
+        assertEquals("tiny", bestTranscriber(all.map { if (it.id == "small") it.copy(downloaded = false) else it }, "es")?.id)
+        assertEquals("small.en", bestTranscriber(all, "en")?.id)
+        assertEquals("tiny.en", bestTranscriber(all.take(1), "es")?.id)
+        assertEquals(null, bestTranscriber(all.map { it.copy(downloaded = false) }, "es"))
     }
 }

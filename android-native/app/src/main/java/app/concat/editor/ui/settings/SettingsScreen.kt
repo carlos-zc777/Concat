@@ -193,7 +193,7 @@ fun SettingsScreen(onBack: () -> Unit, onAgents: () -> Unit = {}, onGuide: () ->
                     About(stringResource(R.string.phoneSettings_app), BuildConfig.VERSION_NAME)
                     // The AGPL's due: whose work this is, its licence and its source.
                     Text(stringResource(R.string.phoneSettings_basedOn), color = Palette.muted, fontSize = 12.sp)
-                    Text("github.com/carlos-zc777/Concat", color = Palette.muted, fontSize = 12.sp)
+                    Text("github.com/Crx140/Corte", color = Palette.muted, fontSize = 12.sp)
                     Text(stringResource(R.string.phoneAgents_credits), color = Palette.muted, fontSize = 12.sp)
                     // What a bug report needs, kept off the screen: copied whole.
                     val context = LocalContext.current

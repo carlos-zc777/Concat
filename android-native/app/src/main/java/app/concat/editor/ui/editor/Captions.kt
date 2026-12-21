@@ -349,9 +349,10 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
         val wanted = lead(preferClip) ?: lead(ui.clipId)
         (wanted ?: sound.firstOrNull()?.id)?.let(captions::chooseClip)
     }
+    val phoneLanguage = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
     LaunchedEffect(models.info.transcribers) {
         if (ui.model == null || models.info.transcribers.none { it.id == ui.model && it.downloaded }) {
-            models.info.transcribers.firstOrNull { it.downloaded }?.let { captions.chooseModel(it.id) }
+            bestTranscriber(models.info.transcribers, ui.language ?: phoneLanguage)?.let { captions.chooseModel(it.id) }
         }
     }
 

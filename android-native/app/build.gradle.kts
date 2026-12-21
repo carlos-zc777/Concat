@@ -159,7 +159,7 @@ abstract class ConcatLocales : DefaultTask() {
     // fork, not to Concat's own tracker.
     private fun branded(key: String, text: String): String =
         if (key == "phoneSettings.basedOn") text
-        else text.split("jub0t/Concat").joinToString("carlos-zc777/Concat") { it.replace("Concat", "Corte") }
+        else text.split("jub0t/Concat").joinToString("Crx140/Corte") { it.replace("Concat", "Corte") }
 
     @TaskAction
     fun run() {
