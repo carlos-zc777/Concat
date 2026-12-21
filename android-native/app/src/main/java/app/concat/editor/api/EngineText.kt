@@ -31,7 +31,7 @@ object EngineText {
         "The sweet spot: solid captions at ~10x realtime." to "El punto justo: buenos subtítulos, unas 10 veces más rápido que el video.",
         "Solid captions, any language." to "Buenos subtítulos, en cualquier idioma.",
         "Noticeably better wording; a few times slower." to "Acierta bastante más las palabras; varias veces más lento.",
-        "Best quality offered, any language." to "El más preciso, en cualquier idioma: el mejor para muletillas. Más lento.",
+        "Very good captions, any language; slower than Base." to "Muy buenos subtítulos, en cualquier idioma, y el mejor para muletillas. Más lento que Normal.",
         "Half the mistakes of Small, any language; about seven times slower." to "Falla la mitad que Preciso, en cualquier idioma, pero tarda unas 7 veces más. Para teléfonos con buena memoria.",
         "Quick captions with punctuation, every word timed: English and 24 European languages." to "Subtítulos rápidos con puntuación y el tiempo de cada palabra: inglés y 24 idiomas europeos.",
         "The closest to a studio voice; reads in a stock voice or any sample of your own. English, slow, a gigabyte." to "Lo más parecido a una voz de estudio; lee con una voz incluida o con una muestra tuya. Solo inglés, lenta y pesa un gigabyte.",
