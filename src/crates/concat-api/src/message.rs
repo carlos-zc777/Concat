@@ -261,6 +261,9 @@ pub enum Request {
         /// model leans to them.
         #[serde(default)]
         words: Option<String>,
+        /// What is heard comes back in English, whatever is spoken.
+        #[serde(default)]
+        translate: bool,
     },
     /// Puts heard words on the timeline as captions over their clip, each
     /// a title where it was said, its words timed: one undo step. Where
@@ -573,6 +576,9 @@ pub enum Request {
         /// model leans to them, and writes fewer of the fillers.
         #[serde(default)]
         words: Option<String>,
+        /// What is heard comes back in English, whatever is spoken.
+        #[serde(default)]
+        translate: bool,
     },
     /// The one sound at or just before a moment of a clip - a filler the
     /// search let through, pointed at with the playhead - and where to cut

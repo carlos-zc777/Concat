@@ -149,6 +149,8 @@ data class CaptionsUi(
     val keywords: Boolean = true,
     /** Names and terms of this video the model should lean to, separated by commas. */
     val words: String = "",
+    /** Written in English instead of the language spoken. */
+    val english: Boolean = false,
 )
 
 /**
@@ -209,6 +211,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseLanguage(code: String?) = _ui.update { it.copy(language = code) }
     fun chooseLayout(value: String) = _ui.update { it.copy(layout = value) }
     fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
+    fun chooseEnglish(on: Boolean) = _ui.update { it.copy(english = on) }
     fun chooseKeywords(on: Boolean) = _ui.update { it.copy(keywords = on) }
     fun writeWords(value: String) {
         val kept = value.take(400)
@@ -232,17 +235,18 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val now = _ui.value
         val clip = now.clipId ?: return
         val model = now.model ?: return
+        val english = now.english && canTranslate(model)
         clips = view?.clips.orEmpty()
         val lane = laneOf(clips.firstOrNull { it.id == clip }, clips).let { found -> Lane(found.clips.filter { !it.muted }) }
         val phone = getApplication<Application>().resources.configuration.locales[0].language
         val language = (now.language ?: phone).takeIf { it == "es" || it == "en" }
         // The lane's way shows the model the words before every half minute; the other, only at the start.
-        if (lane.clips.isNotEmpty() && (lane.clips.size > 1 || now.words.isNotBlank()) && language != null) return transcribeLane(lane, model, language, now.words)
+        if (lane.clips.isNotEmpty() && (lane.clips.size > 1 || now.words.isNotBlank()) && language != null) return transcribeLane(lane, model, language, now.words, english)
         _ui.update { it.copy(step = CaptionsStep.Hearing, stage = "starting", fraction = 0f, error = null) }
         tracker.expect()
         viewModelScope.launch {
             try {
-                tracker.start(api.captionsTranscribe(path, clip, model, now.language, now.words))
+                tracker.start(api.captionsTranscribe(path, clip, model, now.language, now.words, english))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -252,13 +256,13 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         }
     }
 
-    private fun transcribeLane(lane: Lane, model: String, language: String, words: String) {
+    private fun transcribeLane(lane: Lane, model: String, language: String, words: String, english: Boolean) {
         val first = lane.clips.first()
         _ui.update { it.copy(step = CaptionsStep.Hearing, stage = "starting", fraction = 0f, error = null) }
         laneJob = viewModelScope.launch {
             try {
                 val event = hearing.run({ event -> _ui.update { it.copy(stage = "transcribing", fraction = event.optDouble("fraction", 0.0).toFloat()) } }) {
-                    api.fillersFind(path, first.id, model, language, lane.clips.drop(1).map { it.id }, words)
+                    api.fillersFind(path, first.id, model, language, lane.clips.drop(1).map { it.id }, words, english)
                 }
                 val (_, said) = heardOf(event)
                 val heard = said.map { HeardWord(lane.timeline(it.start), lane.timeline(it.end), it.text, it.filler) }
@@ -399,6 +403,13 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         ChoiceChips(CAPTION_LANGUAGES, CAPTION_LANGUAGES.first { it.first == ui.language }, { stringResource(it.second) }) {
                             captions.chooseLanguage(it.first)
                         }
+                    }
+                    if (!englishOnly && ui.language != "en") {
+                        val able = ui.model?.let(::canTranslate) == true
+                        SwitchRow(
+                            stringResource(R.string.phoneCaptions_inEnglish), ui.english && able, captions::chooseEnglish, enabled = able,
+                            note = stringResource(if (able) R.string.phoneCaptions_inEnglishNote else R.string.phoneCaptions_inEnglishNot),
+                        )
                     }
                     OutlinedTextField(
                         value = ui.words,

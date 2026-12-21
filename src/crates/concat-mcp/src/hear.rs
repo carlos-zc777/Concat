@@ -190,6 +190,7 @@ fn start(
         language: language.to_owned(),
         then: ids.collect(),
         words: None,
+        translate: false,
     })?;
     let job = started
         .get("job")

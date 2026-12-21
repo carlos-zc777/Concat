@@ -553,8 +553,9 @@ impl Api {
                 model,
                 language,
                 words,
+                translate,
             } => Ok(Reply::Started(
-                self.transcribe(&path, &clip_id, model, language, words)?,
+                self.transcribe(&path, &clip_id, model, language, (words, translate))?,
             )),
             Request::CaptionsPlace {
                 path,
@@ -686,8 +687,9 @@ impl Api {
                 model,
                 language,
                 words,
+                translate,
             } => Ok(Reply::Started(
-                self.find_fillers(&path, &clip_id, &then, model, language, words)?,
+                self.find_fillers(&path, &clip_id, &then, model, language, (words, translate))?,
             )),
             Request::SoundAround { path, clip_id, at } => {
                 Ok(Reply::Sound(self.sound_around(&path, &clip_id, at)?))
@@ -1310,7 +1312,7 @@ impl Api {
         clip_id: &str,
         model: String,
         language: Option<String>,
-        words: Option<String>,
+        (words, translate): (Option<String>, bool),
     ) -> Result<Started, ApiError> {
         let (request, project_path) = {
             let session = self.session(path)?;
@@ -1329,6 +1331,7 @@ impl Api {
                     .flatten(),
                 model_id: model,
                 words,
+                translate,
             };
             (request, session.path().to_owned())
         };
@@ -1404,7 +1407,7 @@ impl Api {
         then: &[String],
         model: String,
         language: String,
-        words: Option<String>,
+        (words, translate): (Option<String>, bool),
     ) -> Result<Started, ApiError> {
         let (request, pieces, project_path) = {
             let session = self.session(path)?;
@@ -1436,6 +1439,7 @@ impl Api {
                 language: Some(language),
                 model_id: model,
                 words,
+                translate,
             };
             (request, pieces, session.path().to_owned())
         };

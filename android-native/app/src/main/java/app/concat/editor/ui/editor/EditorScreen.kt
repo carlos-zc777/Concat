@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean, Zoom, Hook, Emoji, Bar, Beats, Censor, Publish, History }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Pauses, Fillers, Words, Repeats, Duck, Cutout, Levels, Voices, Sounds, Support, ClearVoice, Short, Clean, Zoom, Hook, Emoji, Bar, Beats, Censor, Publish, History, Layouts, Pacing }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Pauses, Panel.Fillers, Panel.Words, Panel.Repeats, Panel.Duck, Panel.Cutout, Panel.ClearVoice)
@@ -226,6 +226,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         model.import(uris, audio = true)
+    }
+    // The layout whose second picture is being picked.
+    var layout by remember { mutableStateOf<Layout?>(null) }
+    val pickLayout = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val chosen = layout
+        layout = null
+        if (uri != null && chosen != null) model.applyLayout(chosen, uri)
     }
     val pickReplacement = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         model.replace(uri)
@@ -447,6 +454,19 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Short -> if (view != null) ShortPanel(view, ui.position, auto, onAgents, close)
                                 Panel.Clean -> CleanPanel(auto, boost, model, close)
                                 Panel.Zoom -> ZoomPanel(boost, close)
+                                Panel.Layouts -> LayoutsPanel(
+                                    view?.clips?.any { it.kind == ClipKind.Video || it.kind == ClipKind.Image } == true,
+                                    onPick = {
+                                        layout = it
+                                        panel = null
+                                        pickLayout.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    },
+                                    onClose = close,
+                                )
+                                Panel.Pacing -> if (view != null) PacingPanel(
+                                    view, onGo = model::scrubTo, onZoom = { panel = Panel.Zoom }, onPictures = { panel = Panel.Support },
+                                    onTitle = { panel = Panel.TextNew }, onHook = { panel = Panel.Hook }, onClose = close,
+                                )
                                 Panel.Hook -> HookPanel(boost, close)
                                 Panel.Emoji -> EmojiPanel(boost, close)
                                 Panel.History -> HistoryPanel(view, model, close)
@@ -806,6 +826,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, spokenTr
                 Tool(ConcatIcons.TextMark, stringResource(R.string.common_text)) { a.setMenu(Menu.Text) },
                 Tool(ConcatIcons.Sticker, stringResource(R.string.mediaPane_stickers), active = panel == Panel.Stickers, onClick = open(Panel.Stickers)),
                 Tool(ConcatIcons.Image, stringResource(R.string.phoneEditor_overlay), onClick = a.addOverlay),
+                Tool(ConcatIcons.Split, stringResource(R.string.phoneLayouts_title), active = panel == Panel.Layouts, onClick = open(Panel.Layouts)),
+                Tool(ConcatIcons.Waveform, stringResource(R.string.phonePacing_title), active = panel == Panel.Pacing, onClick = open(Panel.Pacing)),
                 Tool(ConcatIcons.Film, stringResource(R.string.phoneSupport_title), active = panel == Panel.Support, onClick = open(Panel.Support)),
                 Tool(ConcatIcons.Sparkle, stringResource(R.string.common_effects), active = panel == Panel.Effects) {
                     a.selectMain()

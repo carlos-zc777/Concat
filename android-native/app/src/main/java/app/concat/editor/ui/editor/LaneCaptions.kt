@@ -47,6 +47,13 @@ internal fun bestTranscriber(models: List<app.concat.editor.api.ModelInfo>, lang
     return ready.filter { language == "en" || !it.englishOnly }.maxByOrNull { it.sizeBytes } ?: ready.maxByOrNull { it.sizeBytes }
 }
 
+/**
+ * Whether [model] can write in English what is said in another language.
+ * The largest one here learnt only to write down what it hears, and goes
+ * on in the language spoken; the English-only ones hear nothing else.
+ */
+internal fun canTranslate(model: String): Boolean = !model.endsWith(".en") && !model.startsWith("large-v3-turbo")
+
 /** A moment on the timeline as seconds into the sound of a clip that starts at [origin] and plays at [speed]. */
 internal fun intoClip(at: Double, origin: Double, speed: Double): Double = (at - origin) * (if (speed > 0.0) speed else 1.0)
 

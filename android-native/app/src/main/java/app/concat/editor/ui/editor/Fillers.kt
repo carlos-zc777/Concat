@@ -103,7 +103,10 @@ data class SaidWord(
 )
 
 /** The models that time their words well enough to cut by: the one that heard most fillers on a real phone first. */
-internal val FILLER_MODELS = listOf("small", "base")
+internal val FILLER_MODELS = listOf("small", "base", BEST_FILLER_MODEL)
+
+/** The one that hears best, at some seven times the time of the first: used when it is asked for, or when it is the only one. */
+internal const val BEST_FILLER_MODEL = "large-v3-turbo-q5_0"
 
 /** The languages whose fillers the engine knows. */
 private val FILLER_LANGUAGES = listOf("es" to R.string.speech_spanish, "en" to R.string.phoneCaptions_english)

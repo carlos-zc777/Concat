@@ -899,6 +899,11 @@ pub struct TranscribeRequest {
     /// [`shown`].
     #[serde(default)]
     pub words: Option<String>,
+    /// Written in English, whatever language is spoken: whisper's own
+    /// translation, which goes to English only. An English-only model has
+    /// nothing to translate and ignores it.
+    #[serde(default)]
+    pub translate: bool,
 }
 
 /// The longest line of [`TranscribeRequest::words`] whisper is shown, in
@@ -1329,6 +1334,7 @@ impl Transcriber {
         if let Some(line) = shown(request.words.as_deref()) {
             params.set_initial_prompt(&line);
         }
+        params.set_translate(request.translate && context.is_multilingual());
         // Non-speech tokens are left to whisper: "[Music]", "(tepuk
         // tangan)" and "♪" are how it says what it hears is not words,
         // and `keep_segment` drops those lines. Suppressed
@@ -1545,11 +1551,21 @@ impl Transcriber {
         // The words to lean to come before each window in place of the
         // fillers' line, and what was heard with them is kept apart.
         let line = shown(request.words.as_deref());
-        let prompt = line.as_deref().unwrap_or(lexicon.prompt);
-        let heard_as = match &line {
-            Some(line) => format!("{language} {line}"),
-            None => language.to_owned(),
+        let translate = request.translate && language != "en";
+        // Translated, the fillers' line would only ask for Spanish.
+        let prompt = match &line {
+            Some(line) => line.as_str(),
+            None if translate => "",
+            None => lexicon.prompt,
         };
+        let mut heard_as = language.to_owned();
+        if translate {
+            heard_as.push_str(" in English");
+        }
+        if let Some(line) = &line {
+            heard_as.push(' ');
+            heard_as.push_str(line);
+        }
         if let Some((found, said)) = self.heard.answer(&request.model_id, &heard_as, &pieces) {
             log::info!(
                 "fillers: {} of {} word(s), already heard",
@@ -1645,7 +1661,10 @@ impl Transcriber {
             params.set_token_timestamps(true);
             params.set_suppress_blank(true);
             params.set_no_context(true);
-            params.set_initial_prompt(prompt);
+            if !prompt.is_empty() {
+                params.set_initial_prompt(prompt);
+            }
+            params.set_translate(translate);
             // SAFETY: as in `run`: `cancel` lives until `full` has returned.
             unsafe {
                 params.set_abort_callback(Some(abort_when_set));
@@ -1669,11 +1688,18 @@ impl Transcriber {
                             // Punctuation is put somewhere in the pause after
                             // its word: it says nothing of when the word was.
                             let says = bytes.iter().any(|b| b.is_ascii_alphanumeric() || *b >= 0x80);
-                            let at = if says { data.t_dtw.max(0) } else { 0 };
+                            // Translated words do not follow the sound's order,
+                            // so where DTW puts them would shuffle the line:
+                            // whisper's own times only go forward.
+                            let (t0, t1) = match (says, translate) {
+                                (false, _) => (0, 0),
+                                (true, true) => (data.t0.max(0), data.t1.max(0)),
+                                (true, false) => (data.t_dtw.max(0), data.t_dtw.max(0)),
+                            };
                             (data.id < eot).then_some(HeardToken {
                                 bytes,
-                                t0: at,
-                                t1: at,
+                                t0,
+                                t1,
                                 p: data.p,
                             })
                         })
@@ -2402,6 +2428,7 @@ mod tests {
                     model_id: std::env::var("CONCAT_CAPTION_MODEL").expect("CONCAT_CAPTION_MODEL"),
                     language: Some("es".to_owned()),
                     words: std::env::var("CONCAT_CAPTION_WORDS").ok(),
+                    translate: std::env::var("CONCAT_CAPTION_ENGLISH").is_ok(),
                 },
                 &[],
                 |_| {},
@@ -2443,6 +2470,7 @@ mod tests {
                     model_id,
                     language: std::env::var("CONCAT_CAPTION_LANGUAGE").ok(),
                     words: None,
+                    translate: false,
                 },
                 |_| {},
             )
@@ -2551,6 +2579,7 @@ mod tests {
             model_id: model.to_owned(),
             language: None,
             words: None,
+            translate: false,
         };
         (scratch, dirs, request)
     }
@@ -3010,6 +3039,7 @@ mod accuracy {
                         model_id: model.to_owned(),
                         language,
                         words: None,
+                        translate: false,
                     };
                     // The model's load is timed apart from the work: it is
                     // paid once per session, not per run.
@@ -3110,6 +3140,7 @@ mod real_audio {
                 .unwrap_or_else(|_| "tiny.en".to_owned()),
             language: None,
             words: None,
+            translate: false,
         };
         let started = std::time::Instant::now();
         // CONCAT_TRANSCRIBE_CPU keeps whisper off the GPU, as it runs on

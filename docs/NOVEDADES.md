@@ -1,5 +1,11 @@
 # Novedades de Corte
 
+## 2.7
+- **Subtítulos en inglés:** hablas en tu idioma y Corte los escribe en inglés, sin internet.
+- **Dos en pantalla:** pantalla dividida, reacción con la cara en un círculo, y antes y después.
+- **Ritmo:** encuentra los tramos donde nada cambia en pantalla y propone qué poner.
+- Muletillas y Limpieza pueden oír con el modelo Muy preciso.
+
 ## 2.6.1
 - Los subtítulos eligen solos el mejor modelo de voz que tengas descargado; antes empezaban con el más rápido, que es el que más falla.
 - Modelo nuevo de subtítulos, **Muy preciso**: en nuestra medición con 48 grabaciones en español falló la mitad que Preciso, aunque tarda unas 7 veces más. Es opcional y pesa 574 MB.

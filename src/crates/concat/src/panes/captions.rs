@@ -940,6 +940,7 @@ impl CaptionsPane {
                 .then(|| self.language.clone())
                 .flatten(),
             words: None,
+            translate: false,
         };
         let dirs = studio.host.dirs.clone();
         let transcriber = Arc::clone(&studio.host.transcriber);

@@ -1157,6 +1157,71 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /**
+     * [layout] made of the main lane and a picked video or photo, one undo
+     * step. It starts with the selected picture, or the one at the playhead
+     * on the main lane, and takes every piece of that lane for as long as the
+     * picked one lasts: a talk cleaned of its pauses is many. A photo is made
+     * to last as long as the lane; a video is not left running past it.
+     */
+    fun applyLayout(layout: Layout, uri: Uri) {
+        val before = _ui.value.view ?: return
+        fun picture(clip: Clip) = clip.kind == ClipKind.Video || clip.kind == ClipKind.Image
+        val main = before.clip(_ui.value.selected)?.takeIf(::picture)
+            ?: before.tracks.getOrNull(mainTrackIndex(before))?.let { lane ->
+                val at = _ui.value.position
+                before.clips.filter { it.trackId == lane.id && picture(it) }
+                    .minByOrNull { if (at >= it.start && at < it.end) -1.0 else kotlin.math.abs(it.start - at) }
+            } ?: return
+        change(t(layout.title)) {
+            val file = withContext(Dispatchers.IO) { copyIn(uri) }
+            val imported = api.import(path, file.absolutePath)
+            val mediaId = imported.createdId ?: imported.media.firstOrNull { File(it.path).name == file.name }?.id ?: return@change imported
+            val lane = apply(Commands.addTrack(bottom = false))
+            var view = apply(Commands.addClip(mediaId, lane.createdId ?: lane.tracks.last().id, main.start, ripple = false))
+            val second = view.createdId ?: return@change view
+            val laneEnd = view.clips.filter { it.trackId == main.trackId && picture(it) }.maxOf { it.end }
+            val other = view.clip(second) ?: return@change view
+            val over = laneEnd - other.end
+            if (over < -0.05 || (over > 0.05 && other.kind == ClipKind.Image)) view = apply(Commands.trimClip(second, "end", over, ripple = false))
+            val until = view.clip(second)?.end ?: laneEnd
+            // The piece it ends in the middle of goes back to the whole frame there.
+            view.clips.firstOrNull { it.trackId == main.trackId && picture(it) && it.start < until - 0.1 && it.end > until + 0.1 }
+                ?.let { view = apply(Commands.splitClips(listOf(it.id), until)) }
+            val pieces = view.clips.filter { it.trackId == main.trackId && picture(it) && it.start >= main.start - 0.01 && it.start < until - 0.05 }
+            fun size(clip: Clip) = view.media.firstOrNull { it.id == clip.mediaId }?.let { it.width to it.height } ?: (0 to 0)
+            fun place(id: String, at: Placement) = listOf(
+                Commands.updateClip(id, JSONObject().put("crop", at.crop())),
+                Commands.setClipTransform(id, at.scale, at.offsetX, at.offsetY, 0.0),
+            )
+            val commands = ArrayList<JSONObject>()
+            when (layout) {
+                Layout.Reaction -> {
+                    pieces.forEach { commands += Commands.fillFrame(it.id) }
+                    commands += place(second, reactionPlacement(view.width, view.height, size(other)))
+                    commands += Commands.updateClip(second, JSONObject().put("masks", org.json.JSONArray().put(reactionMask())))
+                }
+                Layout.Split, Layout.BeforeAfter -> {
+                    for (piece in pieces) commands += place(piece.id, splitPlacements(view.width, view.height, size(piece), size(other)).first)
+                    commands += place(second, splitPlacements(view.width, view.height, size(main), size(other)).second)
+                }
+            }
+            view = apply(Commands.batch(commands))
+            if (layout == Layout.BeforeAfter) {
+                val across = splitsAcross(view.width, view.height)
+                for ((word, sign) in listOf(R.string.phoneLayouts_before to -1.0, R.string.phoneLayouts_after to 1.0)) {
+                    val style = Commands.textStyle(t(word), if (across) 0.034 else 0.05, "#FFFFFF", fontWeight = 800.0)
+                        .put("background", "#000000B3").put("backgroundRadius", 0.02).put("shadow", false)
+                    val id = apply(Commands.addTextClip(main.start, style, duration = until - main.start)).createdId ?: continue
+                    view = if (across) apply(Commands.setClipTransform(id, 1.0, 0.0, if (sign < 0) -0.44 else 0.06, 0.0))
+                    else apply(Commands.setClipTransform(id, 1.0, 0.25 * sign, -0.42, 0.0))
+                }
+            }
+            Log.i(TAG, "layout ${layout.name}: ${pieces.size} pieces until $until")
+            view
+        }
+    }
+
     /** A picked SubRip file's subtitles as captions where it times them, one undo step (#918). */
     /** A SubRip file as captions, low on the frame at the middle size. */
     fun importSubtitles(uri: Uri) {

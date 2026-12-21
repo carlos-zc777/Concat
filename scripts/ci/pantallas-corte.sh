@@ -17,8 +17,8 @@ spot() {
 tap() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input tap $at; else echo "not on screen: $1"; fi; }
 # A tool of the editor's bar, which runs past the screen's edge.
 tool() {
-  for _ in 1 2 3 4; do [ -n "$(spot "$1")" ] && { tap "$1"; return; }; adb shell input swipe 950 2226 250 2226 300; sleep 1; done
-  for _ in 1 2 3 4 5; do adb shell input swipe 250 2226 950 2226 200; done; sleep 1; tap "$1"
+  for _ in 1 2 3 4 5 6 7 8 9; do [ -n "$(spot "$1")" ] && { tap "$1"; return; }; adb shell input swipe 950 2226 250 2226 300; sleep 1; done
+  for _ in 1 2 3 4 5 6 7 8 9; do adb shell input swipe 250 2226 950 2226 200; done; sleep 1; tap "$1"
 }
 # The keyboard away, when there is one.
 keys_away() { adb shell dumpsys input_method | grep -q 'mInputShown=true' && { adb shell input keyevent KEYCODE_BACK; sleep 2; }; }
@@ -313,6 +313,7 @@ adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" |
 . scripts/ci/pantallas-25.sh
 . scripts/ci/pantallas-26.sh
 . scripts/ci/pantallas-261.sh
+. scripts/ci/pantallas-27.sh
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }

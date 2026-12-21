@@ -665,7 +665,9 @@ fun CleanPanel(auto: AutoViewModel, boost: BoostViewModel, editor: EditorViewMod
     val store = context.concat.models
     val models by store.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { store.refresh() }
-    val model = FILLER_MODELS.firstOrNull { id -> models.info.transcribers.any { it.id == id && it.downloaded } }
+    val ready = FILLER_MODELS.filter { id -> models.info.transcribers.any { it.id == id && it.downloaded } }
+    var best by remember { mutableStateOf(false) }
+    val model = if (best && BEST_FILLER_MODEL in ready) BEST_FILLER_MODEL else ready.firstOrNull()
     val language = if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "en") "en" else "es"
     var off by remember { mutableStateOf(emptySet<CleanStep>()) }
     var zoom by remember { mutableStateOf(false) }
@@ -716,6 +718,10 @@ fun CleanPanel(auto: AutoViewModel, boost: BoostViewModel, editor: EditorViewMod
                 stringResource(step.label), step !in off, { on -> off = if (on) off - step else off + step },
                 note = if (missing) stringResource(R.string.phoneClean_needsModel) else null, enabled = !missing,
             )
+        }
+        // Only a choice where there is another to choose from.
+        if (BEST_FILLER_MODEL in ready && ready.size > 1) {
+            SwitchRow(stringResource(R.string.phoneClean_best), best, { best = it }, note = stringResource(R.string.phoneClean_bestNote))
         }
         PanelLabel(stringResource(R.string.phoneRecipe_extras))
         SwitchRow(stringResource(R.string.phoneZoom_title), zoom, { zoom = it }, note = stringResource(R.string.phoneZoom_soft))
