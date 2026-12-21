@@ -1,0 +1,25 @@
+name: Medir muletillas con cada modelo
+on:
+  push:
+    branches: [prueba-medir-mul]
+permissions:
+  contents: read
+jobs:
+  medir:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: base, dtw: base }
+          - { model: small, dtw: small }
+          - { model: large-v3-turbo-q5_0, dtw: large.v3.turbo }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get install -y -q ffmpeg > /dev/null
+          git clone -q --depth 1 -b v1.8.2 https://github.com/ggml-org/whisper.cpp w
+          cmake -S w -B w/b -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build w/b -j4 --target whisper-cli > /dev/null
+          curl -sfL --retry 5 -o m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${{ matrix.model }}.bin
+      - run: python3 medir.py ${{ matrix.model }} ${{ matrix.dtw }}
