@@ -1,0 +1,35 @@
+name: Reportar un problema
+description: Algo falló, se cerró o no hizo lo que debía
+labels: ["bug"]
+body:
+  - type: textarea
+    id: que
+    attributes:
+      label: Qué pasó
+      description: Qué estabas haciendo, qué esperabas y qué hizo Corte.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para repetirlo
+      placeholder: |
+        1. Abrí un proyecto con...
+        2. Toqué...
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Corte
+      description: Está en Ajustes › Acerca de.
+      placeholder: "2.6.1"
+    validations:
+      required: true
+  - type: input
+    id: telefono
+    attributes:
+      label: Teléfono y versión de Android
+  - type: textarea
+    id: reporte
+    attributes:
+      label: Archivo del reporte
+      description: En Ajustes › Reportar un problema se crea un archivo. Puedes arrastrarlo aquí. Este reporte es público, revísalo antes.

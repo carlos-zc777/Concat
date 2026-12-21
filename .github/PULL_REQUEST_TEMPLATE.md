@@ -1,12 +1,7 @@
-## What does this PR do?
+## Qué cambia
 
-## How to test
+## Cómo probarlo
 
-## Checklist
-
-- [ ] `cargo fmt --check` passes
-- [ ] `cargo clippy --all-targets -- -D warnings` passes
-- [ ] `cargo test` passes
-- [ ] `python3 scripts/locales.py` run (if UI text changed)
-- [ ] New source files have a licence header
-- [ ] Every commit is signed off (`git commit -s`), and I have read the [contributing terms](https://github.com/jub0t/Concat/blob/main/CLA.md)
+- [ ] Lo probé en un teléfono o emulador
+- [ ] Si cambié textos, corrí `python3 scripts/locales.py --check`
+- [ ] Si traje código de otra parte, dije de dónde viene y su licencia

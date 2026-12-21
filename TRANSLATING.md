@@ -62,14 +62,9 @@ change.
 1. Put the file in `src/crates/concat/locales/`.
 2. Add its code and file to the `BUILT_IN` table at the top of
    `src/crates/concat/src/i18n.rs`.
-3. Give it a README: add `scripts/readme/lang_<code>.py` with the README's
-   words in your language, add the code to `ORDER` in
-   `scripts/readme/gen.py`, and run `python3 scripts/readme/gen.py`. The app
-   and the READMEs speak the same languages, one for one.
-4. Run `python3 scripts/locales.py --check`. It lists every line each
-   locale still lacks, refuses a key nothing in the source asks for, and
-   fails on a locale with no README or a README with no locale.
-5. Open a pull request. Corrections to the languages Concat already ships
+3. Run `python3 scripts/locales.py --check`. It lists every line each
+   locale still lacks, and refuses a key nothing in the source asks for.
+4. Open a pull request. Corrections to the languages Concat already ships
    are just as welcome as new ones.
 
 Concat ships 27 languages: English, العربية, Azərbaycanca, বাংলা, Deutsch, Español, فارسی,
