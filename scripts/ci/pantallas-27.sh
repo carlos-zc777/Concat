@@ -16,6 +16,16 @@ if [ -f /tmp/mul.mp4 ]; then
     if [ -n "$at" ]; then adb shell input tap $at; else echo "layout: no photo to pick"; shot 1 dos-sin-foto; adb shell input keyevent KEYCODE_BACK; fi
     sleep 9; shot 1 "dos-${each#*:}"; tap Deshacer; sleep 3; shot 1 "dos-${each#*:}-deshecho"
   done
+  # The same over a talk already cut into pieces (2.3's): every one takes its half.
+  if adb shell ls "$files/Concat/seguir/concat.json" > /dev/null 2>&1; then
+    adb shell am force-stop $package; adb shell am start -W -n $package/app.concat.editor.MainActivity --es open "$files/Concat/seguir" > /dev/null; sleep 10
+    tool "Dos en pantalla"; sleep 2; tap "Pantalla dividida"; sleep 7; at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }
+    if [ -n "$at" ]; then adb shell input tap $at; else echo "layout: no photo to pick"; adb shell input keyevent KEYCODE_BACK; fi
+    sleep 10; shot 1 dos-cortado; tap Deshacer; sleep 3
+  fi
+  # The best model in Limpieza: offered where it is downloaded, and off.
+  reopen; tool Limpieza; sleep 2; for _ in 1 2 3 4 5 6; do [ -n "$(spot 'Oír con Muy preciso')" ] && break; adb shell input swipe 900 2000 900 1650 400; sleep 1; done
+  shot 1 limpieza27; echo "clean with the best: $(says | grep -c 'Oír con Muy preciso')"; tap Cerrar; sleep 1
   # Captions in English, with the model that can.
   reopen; tool Subtítulos; sleep 3
   up27() { adb shell input swipe 900 2000 900 1650 400; sleep 1; }
