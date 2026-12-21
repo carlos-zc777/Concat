@@ -83,7 +83,7 @@ Varios nombres internos siguen siendo `concat-*`: son los del motor original, y 
 
 ## Basado en Concat
 
-Corte es una versión modificada de [**Concat**](https://github.com/jub0t/Concat), el editor libre de Jareer Abdullah y sus colaboradores. De ahí vienen el motor de video y la base de la app; el historial de este repositorio conserva el trabajo de cada quien. Corte es un proyecto independiente: Concat no lo hace, no lo respalda ni le da soporte.
+Corte es una versión modificada de [**Concat**](https://github.com/jub0t/Concat), el editor libre de Jareer Abdullah y sus colaboradores. De ahí vienen el motor de video y la base de la app; quién hizo cada parte se puede ver en [su historial](https://github.com/jub0t/Concat/commits/main). Corte es un proyecto independiente: Concat no lo hace, no lo respalda ni le da soporte.
 
 ## Licencia
 

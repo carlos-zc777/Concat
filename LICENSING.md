@@ -5,7 +5,7 @@ Corte se distribuye bajo la [GNU Affero General Public License, versión 3 o pos
 ## De quién es cada parte
 
 - Corte es una versión modificada de [Concat](https://github.com/jub0t/Concat). Concat es copyright de Jareer Abdullah y de quienes han contribuido a él. Los avisos de copyright de cada archivo se conservan.
-- Los cambios de Corte empezaron en diciembre de 2026 y son copyright de sus autores. El historial de Git muestra qué cambió, cuándo y quién lo hizo; el resumen está en [docs/NOVEDADES.md](docs/NOVEDADES.md).
+- Los cambios de Corte empezaron en diciembre de 2026 y son copyright de sus autores. El historial de este repositorio empieza con el código de Concat tal como estaba el 12 de diciembre de 2026 ([`1fe16cc3`](https://github.com/jub0t/Concat/commit/1fe16cc335555518fa70e2954cc6adb39f2d7833)) y sigue con los cambios de Corte; el resumen está en [docs/NOVEDADES.md](docs/NOVEDADES.md). El trabajo anterior y sus autores están en [el historial de Concat](https://github.com/jub0t/Concat/commits/main).
 
 ## Licencia comercial
 
