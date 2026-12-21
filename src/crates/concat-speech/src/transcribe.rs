@@ -3009,6 +3009,7 @@ mod accuracy {
                         window: 3600.0,
                         model_id: model.to_owned(),
                         language,
+                        words: None,
                     };
                     // The model's load is timed apart from the work: it is
                     // paid once per session, not per run.
