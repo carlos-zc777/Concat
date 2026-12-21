@@ -1,7 +1,7 @@
 name: Prueba del motor 2.7
 on:
   push:
-    branches: [prueba-27]
+    branches: [prueba-27-motor]
 jobs:
   engine:
     name: Engine tests and lints
