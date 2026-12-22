@@ -66,7 +66,7 @@ PY
   # left picked shows its own tools: back to the editor's first.
   [ -n "$(spot Dividir)" ] && tap Atrás; sleep 1
   tool Subtítulos; sleep 3; shot 1 seguir-subtitulos; echo "seguir: $(says | grep -E 'partes|pista' | head -3 | tr '\n' '|')"
-  for _ in 1 2 3 4 5 6; do [ -n "$(spot Transcribir)" ] && break; adb shell input swipe 900 2000 900 1450 300; sleep 1; done
+  for _ in $(seq 1 14); do [ -n "$(spot Transcribir)" ] && break; adb shell input swipe 900 2000 900 1450 300; sleep 1; done
   tap Transcribir; for _ in $(seq 1 60); do [ -n "$(spot Colocar)" ] && break; sleep 3; done; shot 1 seguir-lineas
   echo "seguir: lines: $(says | grep -E 'líneas|línea' | head -1)"; tap Colocar; sleep 4; shot 1 seguir-colocados
   KEY="$key" BASE="$files" PYTHONPATH=/tmp python3 - <<'PY'

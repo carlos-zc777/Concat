@@ -301,17 +301,27 @@ except Exception as error:
     print("agent in background: failed:", error)
 PY
 adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" | tail -10
-. scripts/ci/pantallas-fondo.sh
-. scripts/ci/pantallas-voz.sh
-. scripts/ci/pantallas-apoyo.sh
-. scripts/ci/pantallas-auto.sh
-. scripts/ci/pantallas-copia.sh
-. scripts/ci/pantallas-guion.sh
-. scripts/ci/pantallas-ritmo.sh
+# Two halves that run side by side, each on its own emulator: all of it no
+# longer fits in one. PARTE 1 is the tools up to 2.6, PARTE 2 what came after,
+# the agents and the chat; without it, everything. 2.3's leaves the cut talk
+# that both use.
+parte=${PARTE:-todo}
+if [ "$parte" != 2 ]; then
+  . scripts/ci/pantallas-fondo.sh
+  . scripts/ci/pantallas-voz.sh
+  . scripts/ci/pantallas-apoyo.sh
+  . scripts/ci/pantallas-auto.sh
+  . scripts/ci/pantallas-copia.sh
+  . scripts/ci/pantallas-guion.sh
+  . scripts/ci/pantallas-ritmo.sh
+fi
 . scripts/ci/pantallas-23.sh
-. scripts/ci/pantallas-24.sh
-. scripts/ci/pantallas-25.sh
-. scripts/ci/pantallas-26.sh
+if [ "$parte" != 2 ]; then
+  . scripts/ci/pantallas-24.sh
+  . scripts/ci/pantallas-25.sh
+  . scripts/ci/pantallas-26.sh
+fi
+[ "$parte" = 1 ] && exit 0
 . scripts/ci/pantallas-261.sh
 . scripts/ci/pantallas-27.sh
 # The agents' own Linux: each one installed by its maker's installer, and

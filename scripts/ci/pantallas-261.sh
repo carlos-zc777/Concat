@@ -38,7 +38,8 @@ if [ -f /tmp/mul.mp4 ]; then
   open_captions; for _ in $(seq 1 14); do at=$(beside 'Muy preciso .*' Descargar); [ -n "$at" ] && break; up; done
   if [ -n "$at" ]; then
     adb shell input tap $at; shot 5 letras-descarga
-    for _ in $(seq 1 90); do sleep 5; [ -z "$(beside 'Muy preciso .*' '.*%.*|Descargar|Cancelar')" ] && break; done
+    for _ in $(seq 1 200); do sleep 5; [ -z "$(beside 'Muy preciso .*' '.*%.*|Descargar|Cancelar')" ] && break; done
+    [ -n "$(beside 'Muy preciso .*' '.*%.*|Descargar|Cancelar')" ] && echo "letras: the largest model did not finish downloading"
     tap 'Muy preciso .*'; sleep 1; shot 1 letras-grande; lines grande 150
   else echo "letras: the largest model is not offered"; fi
   adb logcat -d | grep -E "captions:|fillers:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal|lowmemorykiller.*corte" | tail -10
