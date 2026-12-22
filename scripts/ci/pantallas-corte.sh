@@ -321,7 +321,7 @@ adb logcat -d | grep -E "agent:|AndroidRuntime: [A-Z]+ EXCEPTION|Fatal signal" |
 # the agents and the chat; without it, everything. 2.3's leaves the cut talk
 # that both use.
 parte=${PARTE:-todo}
-if [ "$parte" != 2 ]; then
+if [ "$parte" = 1 ]; then
   . scripts/ci/pantallas-fondo.sh
   . scripts/ci/pantallas-voz.sh
   . scripts/ci/pantallas-apoyo.sh
@@ -330,15 +330,18 @@ if [ "$parte" != 2 ]; then
   . scripts/ci/pantallas-guion.sh
   . scripts/ci/pantallas-ritmo.sh
 fi
-. scripts/ci/pantallas-23.sh
-if [ "$parte" != 2 ]; then
+[ "$parte" = 3 ] || . scripts/ci/pantallas-23.sh
+if [ "$parte" = 1 ]; then
   . scripts/ci/pantallas-24.sh
   . scripts/ci/pantallas-25.sh
   . scripts/ci/pantallas-26.sh
 fi
 [ "$parte" = 1 ] && exit 0
-. scripts/ci/pantallas-261.sh
-. scripts/ci/pantallas-27.sh
+if [ "$parte" = 2 ]; then . scripts/ci/pantallas-261.sh; . scripts/ci/pantallas-27.sh; exit 0; fi
+# The chat hands over a photo, which 2.7's leaves on the phone.
+eval "$(grep '^photo()' scripts/ci/pantallas-27.sh)"
+ffmpeg -v error -y -f lavfi -i "gradients=s=1280x720:c0=orange:c1=green" -frames:v 1 /tmp/foto.jpg; adb shell mkdir -p /sdcard/Pictures /sdcard/Download; adb push /tmp/foto.jpg /sdcard/Pictures/foto27.jpg > /dev/null; adb push /tmp/foto.jpg /sdcard/Download/foto28.jpg > /dev/null
+adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1
 # The agents' own Linux: each one installed by its maker's installer, and
 # asked whether it reaches the editor. All five where time allows.
 enter() { adb shell "input text '$1'"; sleep 1; adb shell input keyevent KEYCODE_ENTER; }
