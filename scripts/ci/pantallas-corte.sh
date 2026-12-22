@@ -28,6 +28,21 @@ hold() { local at; at=$(spot "$1"); if [ -n "$at" ]; then adb shell input swipe 
 no_guide() { sleep 4; [ -n "$(spot '(Saltar|Skip)')" ] && { shot 1 guia-primera; tap '(Saltar|Skip)'; sleep 2; }; }
 # Everything written on screen, a line each.
 says() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb shell cat /sdcard/ui.xml | tr '\n' ' ' | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | sed 's/&#10;/\n/g' | grep -vE '^ *$'; }
+# Whether Android's file picker, another app, is what is on screen.
+picking() { adb shell dumpsys window | grep mCurrentFocus | grep -q documentsui; }
+# Chooses the photo at $1 $2. Android 11's own picker does not take adb's taps
+# on a file: by keys there, and closed if it stays, or it covers Corte for the
+# rest of the run.
+choose() {
+  local downs; adb shell input tap "$1" "$2"; sleep 3; picking || { echo "picked: by a tap"; return; }
+  adb shell input swipe "$1" "$2" "$1" "$2" 80; sleep 3; picking || { echo "picked: by a press"; return; }
+  for downs in 6 3 2; do
+    for _ in $(seq 1 $downs); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; done
+    adb shell input keyevent KEYCODE_ENTER; sleep 4; picking || { echo "picked: by keys, $downs down"; return; }
+  done
+  echo "picked: nothing"; close_picker
+}
+close_picker() { local each_app; for each_app in com.google.android.documentsui com.android.documentsui; do adb shell am force-stop $each_app; done; }
 # The emulator's own apps stall now and then, and their dialog covers ours.
 adb shell settings put global hide_error_dialogs 1
 api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
@@ -400,7 +415,7 @@ if [ "$api" -ge 33 ]; then
   send 'Que%snumero%ste%sdije?%sSi%sno%slo%ssabes%sdi:%sno%sse'; answered 30; keys_away; shot 1 chat-otro; echo "chat of another project, does not know it:"; says | head -20
 fi
 # A photo handed over with the words: the agent finds it and says what it is.
-tap Adjuntar; shot 2 chat-adjuntar; tap 'Fotos y videos'; sleep 6; at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }; if [ -n "$at" ]; then adb shell input tap $at; else adb shell input keyevent KEYCODE_BACK; fi; sleep 2; shot 1 chat-galeria
+tap Adjuntar; shot 2 chat-adjuntar; tap 'Fotos y videos'; sleep 6; at=$(photo); [ -z "$at" ] && { tap Imágenes; sleep 4; at=$(photo); }; if [ -n "$at" ]; then choose $at; else adb shell input keyevent KEYCODE_BACK; fi; sleep 2; shot 1 chat-galeria
 tap '(Add|Agregar|Añadir|Listo|Done).*'; shot 5 chat-foto; says | tail -8
 send 'Copia%sese%sarchivo%scon%sel%snombre%scopia.jpg%sy%sdime%ssu%stamano'; answered 60; keys_away; shot 1 chat-foto-respuesta; echo "chat with a photo:"; says | tail -14
 # Away while it works: told when it is done.
