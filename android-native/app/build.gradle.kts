@@ -37,7 +37,7 @@ android {
 
     defaultConfig {
         // The shipping app's id: this replaces the Slint app on the phone.
-        applicationId = "app.corte.editor"
+        applicationId = "app.corte.editor.grabar"
         minSdk = 26
         targetSdk = 35
         versionCode = corteVersionCode

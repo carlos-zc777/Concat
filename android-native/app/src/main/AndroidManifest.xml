@@ -32,6 +32,7 @@
         android:theme="@style/Corte">
         <activity
             android:name=".MainActivity"
+            android:label="Corte (grabar)"
             android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait"

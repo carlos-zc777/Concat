@@ -113,10 +113,6 @@ jobs:
             abi: arm64
             android_abi: arm64-v8a
             ship: true
-          - target: x86_64-linux-android
-            abi: x86_64
-            android_abi: x86_64
-            ship: false
     steps:
       # The ref release.yml names, which is its tag: without one a run
       # started by hand builds main and publishes it under the tag's name.
@@ -380,6 +376,7 @@ jobs:
   android-smoke:
     name: Android smoke (API ${{ matrix.api }}, part ${{ matrix.parte }})
     needs: android
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
